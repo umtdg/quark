@@ -1,11 +1,11 @@
-pub(crate) mod crypto;
+pub(crate) mod auth;
 pub(crate) mod item;
 pub(crate) mod runtime;
 
 use std::path::Path;
 
 use crate::error::Result;
-pub use crypto::CryptoState;
+pub use auth::AuthState;
 pub use item::ItemState;
 pub use runtime::RuntimeState;
 

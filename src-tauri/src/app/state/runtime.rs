@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{AppHandle, Runtime};
@@ -10,14 +10,13 @@ use crate::app::QuarkAppExt;
 use crate::error::{Error, Result};
 
 pub struct RuntimeState {
-    pub first_launch: RwLock<bool>,
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
     pub clear_clipboard_handle: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl RuntimeState {
-    pub fn new(bundle_identifier: &str, first_launch: bool) -> Result<Self> {
+    pub fn new(bundle_identifier: &str) -> Result<Self> {
         let data_dir = dirs::data_dir()
             .ok_or(Error::PlatformNotSupported)?
             .join(bundle_identifier);
@@ -26,33 +25,10 @@ impl RuntimeState {
             .join(bundle_identifier);
 
         Ok(Self {
-            first_launch: RwLock::new(first_launch),
             data_dir,
             config_dir,
             clear_clipboard_handle: Mutex::new(None),
         })
-    }
-
-    pub fn set_first_launch(&self, value: bool) -> Result<()> {
-        log::trace!("Waiting first_launch for write");
-        let mut first_launch = self
-            .first_launch
-            .write()
-            .map_err(|_| Error::TryLock("first_launch".into()))?;
-
-        *first_launch = value;
-
-        Ok(())
-    }
-
-    pub fn is_first_launch(&self) -> Result<bool> {
-        log::trace!("Waiting first_launch for read");
-        let first_launch = self
-            .first_launch
-            .read()
-            .map_err(|_| Error::TryLock("data-encryption-key".into()))?;
-
-        Ok(*first_launch)
     }
 
     pub fn reset_clear_clipboard_handler<R: Runtime>(

@@ -10,6 +10,10 @@
     "core:window:allow-hide",
     "clipboard-manager:default",
     "clipboard-manager:allow-write-text",
-    "log:default"
+    "log:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://account.proton.me/*" }]
+    }
   ]
 }

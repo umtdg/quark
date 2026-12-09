@@ -18,9 +18,6 @@ pub struct Cli {
 
     #[arg(short, long, global = true, help = "Log level")]
     pub log_level: Option<LevelFilter>,
-
-    #[arg(short, long, global = true, help = "Path to pass-cli executable")]
-    pub pass_cli: Option<String>,
 }
 
 #[derive(Subcommand, PartialEq, Eq)]
@@ -48,6 +45,9 @@ pub enum Command {
 
     #[command(name = "lock", visible_alias = "l", about = "Lock running application")]
     Lock,
+
+    #[command(name = "logout", about = "Log out of Proton in running application")]
+    Logout,
 
     #[command(name = "quit", visible_alias = "q", about = "Quit running application")]
     Quit,
@@ -107,6 +107,10 @@ impl Cli {
                 CommandContext::SingleInstance { app_handle } => {
                     app_handle.lock().expect("failed to lock application")
                 }
+                _ => eprintln!("There is no instance of the application running"),
+            },
+            Command::Logout => match context {
+                CommandContext::SingleInstance { app_handle } => app_handle.logout(),
                 _ => eprintln!("There is no instance of the application running"),
             },
             Command::Quit => match context {

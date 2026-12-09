@@ -1,18 +1,16 @@
 pub mod cli;
 pub mod config;
-pub mod crypto;
-pub mod shell;
 pub mod state;
 pub mod tray;
 
 #[cfg(target_os = "macos")]
 pub mod panel;
 
-use tauri::{App, Context, Emitter, Manager, Runtime, WebviewWindow};
+use tauri::{App, Context, Emitter, Manager, RunEvent, Runtime, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use config::AppConfig;
-use state::{AppState, CryptoState, ItemState, RuntimeState};
+use state::{AuthState, ItemState, RuntimeState};
 use tray::create_icon;
 
 use crate::error::{Error, Result};
@@ -25,6 +23,8 @@ pub trait QuarkAppExt<R: Runtime> {
     fn hide_window(&self) -> Result<()>;
 
     fn lock(&self) -> Result<()>;
+
+    fn logout(&self);
 
     fn clear_clipboard(&self) -> Result<()>;
 }
@@ -95,12 +95,23 @@ where
     }
 
     fn lock(&self) -> Result<()> {
-        log::info!("Locking application");
-
-        self.state::<ItemState>().lock()?;
-        self.emit("state-changed", None::<&str>)?;
+        log::warn!("Locking is not implemented yet");
 
         Ok(())
+    }
+
+    fn logout(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) = app.state::<AuthState>().logout().await {
+                log::error!("Failed to log out: {err}");
+            }
+
+            if let Err(err) = app.emit("state-changed", None::<&str>) {
+                log::error!("Failed to notify the window about the logout: {err}");
+            }
+        });
     }
 
     fn clear_clipboard(&self) -> Result<()> {
@@ -122,26 +133,24 @@ pub fn launch_app<R: Runtime>(
 
     let _tray_icon = create_icon(app.handle())?;
 
-    let item_state_path = runtime_state.data_dir.join(ItemState::FILE_NAME);
-    let item_state: ItemState = ItemState::load_or_new(item_state_path)?;
-
-    let crypto_state_path = runtime_state.data_dir.join(CryptoState::FILE_NAME);
-    let crypto_state: Option<CryptoState> = CryptoState::load_or(&crypto_state_path, |_| {
-        log::info!("No crypto state is found. Setting first_launch = true");
-        runtime_state.set_first_launch(true)?;
-
-        Ok(None)
-    })?;
+    let auth_state = AuthState::new(app.handle(), runtime_state.data_dir.clone());
+    if let Err(err) = tauri::async_runtime::block_on(auth_state.restore()) {
+        log::error!("Could not open the local session storage: {err}");
+    }
 
     app.manage(app_config);
     app.manage(runtime_state);
-    app.manage(item_state);
-    if let Some(crypto_state) = crypto_state {
-        app.manage(crypto_state);
-    }
+    app.manage(ItemState::new());
+    app.manage(auth_state);
 
     log::info!("Runing application");
-    app.run(|_, _| {});
+    app.run(|app, event| {
+        if let RunEvent::Exit = event
+            && let Err(err) = tauri::async_runtime::block_on(app.state::<AuthState>().flush())
+        {
+            log::error!("Failed to save the session: {err}");
+        }
+    });
 
     Ok(())
 }

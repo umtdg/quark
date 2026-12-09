@@ -29,7 +29,7 @@ fn build_haystack(item_ref: &ItemRef) -> String {
 pub fn get_items(item_state: State<'_, ItemState>, query: String) -> Result<Vec<ItemRef>> {
     log::trace!("Getting decrypted item refs matching query: '{}'", query);
 
-    let item_refs = item_state.get_decrypted_item_refs()?;
+    let item_refs = item_state.get_item_refs()?;
 
     let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
     let pattern = Pattern::new(&query, CaseMatching::Ignore, Normalization::Smart, AtomKind::Substring);

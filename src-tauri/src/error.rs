@@ -1,33 +1,25 @@
-use std::fmt::Debug;
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("JSON serialization/deserialization error: {0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("Cannot execute command: {0}")]
-    Shell(#[from] tauri_plugin_shell::Error),
+    #[error("{0:#}")]
+    Pass(#[from] anyhow::Error),
 
-    #[error("Cannot find pass-cli at '{path}'")]
-    PassCliNotFound { path: String },
+    #[error("You are not logged in")]
+    NotLoggedIn,
 
-    #[error("pass-cli is not authenticated. Run `pass-cli login` and try again")]
-    PassCliAuth,
+    #[error("A login is already in progress")]
+    LoginInProgress,
 
-    #[error("Crypto error: {0}")]
-    Encryption(#[from] aes_gcm::Error),
+    #[error("Login was cancelled")]
+    LoginCancelled,
 
-    #[error("Hash error: {0}")]
-    Hash(#[from] argon2::Error),
+    #[error("No extra password was requested")]
+    ExtraPasswordNotRequested,
 
-    #[error("Invalid key derivation function parameters: {0}")]
-    InvalidKdfParams(String),
-
-    #[error("Decode error: {0}")]
-    Decode(String),
-
-    #[error("Incorrect password")]
-    IncorrectPassword,
+    #[error("{0} is not available yet")]
+    NotAvailable(&'static str),
 
     #[error("Platform is not supported")]
     PlatformNotSupported,
@@ -72,14 +64,13 @@ impl serde::Serialize for Error {
     }
 }
 
-impl Error {
-    pub fn decode_error<T>(error: T::Error) -> Self
-    where
-        T: TryFrom<Vec<u8>>,
-        T::Error: Debug,
-    {
-        Error::Decode(format!("{:?}", error))
-    }
-}
-
 pub type Result<T> = core::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum KeyringKeyError {
+    #[error("Access to the system keyring was denied")]
+    AccessDenied,
+
+    #[error("The local encryption key is missing, but data encrypted with it exists")]
+    KeyMissingWithLocalData,
+}

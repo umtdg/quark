@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { Alert, AlertKind, Refresh, Lock } from "../components";
+import { Alert, AlertKind, Refresh } from "../components";
 import useWindowFocus from "../hooks/useWindowFocus";
 import useShortcuts from "../hooks/useShortcuts";
 
@@ -129,6 +129,18 @@ export default function QuickAccess() {
     });
   }
 
+  // TODO(umtdg): remove after items are fetched through the Proton crates
+  function testFetchItem() {
+    setMessage(undefined);
+    invoke("test_fetch_item")
+      .then(() => {
+        setMessage({ kind: "info", text: "Fetched and decrypted the test item" });
+      })
+      .catch((reason) => {
+        setError(reason, "Failed to fetch the test item");
+      });
+  }
+
   function clipboardClear() {
     setQuery("");
     setItems([]);
@@ -174,11 +186,10 @@ export default function QuickAccess() {
           <Refresh className={`w-5 h-5 fill-primary ${refreshing ? "animate-spin" : ""}`} />
         </button>
         <button
-          disabled={refreshing}
-          onClick={refreshing ? undefined : lock}
-          className="p-2 rounded-lg hover:bg-text/10 cursor-pointer"
+          onClick={testFetchItem}
+          className="px-2 rounded-lg text-xs text-primary hover:bg-text/10 cursor-pointer"
         >
-          <Lock className="w-5 h-5 fill-primary" />
+          Test
         </button>
       </div>
 
