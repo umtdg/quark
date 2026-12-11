@@ -5,8 +5,6 @@ authors = ["me@umtdg.com <Umut Dag>"]
 license = "GPL-3.0-or-later"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
@@ -50,6 +48,8 @@ serde_json = "1"
 sha2 = "0.10"
 thiserror = "2.0.18"
 tokio = { version = "1.51.1", default-features = false, features = ["fs", "io-util", "rt", "sync", "time"] }
+# here to override totp-rs with the zeroize feature in pass
+totp-rs = { version = "5.7.1", features = ["zeroize"] }
 # forwards the logs of the Proton crates to tauri-plugin-log
 tracing = { version = "0.1", features = ["log"] }
 zeroize = { version = "1.8.2", features = ["derive", "alloc"] }

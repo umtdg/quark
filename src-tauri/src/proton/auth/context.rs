@@ -40,7 +40,9 @@ use pass::{
 
 use super::QuarkPassClient;
 use crate::constants::{APP_NAME, LOGIN_INCOMPLETE_FILE_NAME, SESSION_FILE_NAME};
-use crate::proton::features::{QuarkClientFeatures, keyring::KeyringKeyProvider};
+use crate::proton::features::{
+    QuarkClientFeatures, SessionInvalidatedCallback, keyring::KeyringKeyProvider,
+};
 use crate::proton::storage::{FileSystemSessionStorage, remove_local_data};
 
 /// Everything the Proton crates need for one session folder
@@ -58,6 +60,8 @@ pub enum SavedSession {
     Valid(Box<QuarkPassClient>),
     /// Left by a login that did not finish
     Incomplete,
+    /// Left by a session that ended, whose local data was not removed
+    Ended,
 }
 
 impl AuthContext {
@@ -65,9 +69,17 @@ impl AuthContext {
         session_dir: PathBuf,
         event_handler: Arc<dyn AuthEventHandler>,
         credential_provider: Arc<dyn CredentialProvider>,
+        session_invalidated_callback: SessionInvalidatedCallback,
     ) -> Result<Self> {
         let key_provider = Arc::new(KeyringKeyProvider::new(session_dir.clone())?);
-        let features = Arc::new(QuarkClientFeatures::new(session_dir.clone(), key_provider).await?);
+        let features = Arc::new(
+            QuarkClientFeatures::new(
+                session_dir.clone(),
+                key_provider,
+                session_invalidated_callback,
+            )
+            .await?,
+        );
 
         let config = create_client_config(session_dir.clone())?;
         let sdk = config.sdk()?;
@@ -88,8 +100,18 @@ impl AuthContext {
         })
     }
 
+    pub async fn has_session(&self) -> bool {
+        self.client.get_session(()).await.is_some()
+    }
+
     pub async fn saved_session(&self) -> Result<SavedSession> {
         let Some(session) = self.client.get_session(()).await else {
+            // removing the session from the store leaves the session file
+            if self.session_dir.join(SESSION_FILE_NAME).is_file() {
+                log::warn!("The saved session has ended");
+                return Ok(SavedSession::Ended);
+            }
+
             return Ok(SavedSession::None);
         };
 

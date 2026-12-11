@@ -26,6 +26,8 @@ pub trait QuarkAppExt<R: Runtime> {
 
     fn logout(&self);
 
+    fn remove_ended_session(&self);
+
     fn clear_clipboard(&self) -> Result<()>;
 }
 
@@ -114,6 +116,22 @@ where
         });
     }
 
+    fn remove_ended_session(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            match app.state::<AuthState>().remove_ended_session().await {
+                Ok(false) => return,
+                Ok(true) => {}
+                Err(err) => log::error!("Failed to remove the session that Proton ended: {err}"),
+            }
+
+            if let Err(err) = app.emit("state-changed", None::<&str>) {
+                log::error!("Failed to notify the window about the ended session: {err}");
+            }
+        });
+    }
+
     fn clear_clipboard(&self) -> Result<()> {
         log::debug!("Clearing clipboard");
 
@@ -133,15 +151,15 @@ pub fn launch_app<R: Runtime>(
 
     let _tray_icon = create_icon(app.handle())?;
 
-    let auth_state = AuthState::new(app.handle(), runtime_state.data_dir.clone());
-    if let Err(err) = tauri::async_runtime::block_on(auth_state.restore()) {
+    // managed before restoring, as Proton can report the restored session as ended right away
+    app.manage(AuthState::new(app.handle(), runtime_state.data_dir.clone()));
+    if let Err(err) = tauri::async_runtime::block_on(app.state::<AuthState>().restore()) {
         log::error!("Could not open the local session storage: {err}");
     }
 
     app.manage(app_config);
     app.manage(runtime_state);
     app.manage(ItemState::new());
-    app.manage(auth_state);
 
     log::info!("Runing application");
     app.run(|app, event| {

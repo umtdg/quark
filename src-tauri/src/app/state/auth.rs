@@ -1,13 +1,11 @@
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
-use pass::{
-    AnyhowErrorExt,
-    auth::{AuthEventHandler, CredentialProvider},
-};
+use pass::auth::{AuthEventHandler, CredentialProvider};
 use tauri::{AppHandle, Runtime};
 use tokio::{sync::Mutex as AsyncMutex, task::AbortHandle};
 
+use crate::app::QuarkAppExt;
 use crate::error::{Error, KeyringKeyError, Result};
 use crate::proton::auth::{
     QuarkPassClient,
@@ -15,6 +13,7 @@ use crate::proton::auth::{
     app_event_handler::AppEventHandler,
     context::{AuthContext, SavedSession},
 };
+use crate::proton::features::SessionInvalidatedCallback;
 use crate::proton::storage::{prepare_session_dir, remove_local_data};
 
 enum AuthStatus {
@@ -29,6 +28,7 @@ pub struct AuthState {
     data_dir: PathBuf,
     event_handler: Arc<dyn AuthEventHandler>,
     credential_provider: Arc<dyn CredentialProvider>,
+    session_invalidated_callback: SessionInvalidatedCallback,
     extra_password: Arc<ExtraPasswordPrompt>,
     status: RwLock<AuthStatus>,
     status_transition_lock: AsyncMutex<()>,
@@ -37,6 +37,7 @@ pub struct AuthState {
 impl AuthState {
     pub fn new<R: Runtime>(app: &AppHandle<R>, data_dir: PathBuf) -> Self {
         let extra_password = Arc::new(ExtraPasswordPrompt::default());
+        let session_app = app.clone();
 
         Self {
             data_dir,
@@ -45,6 +46,7 @@ impl AuthState {
                 app.clone(),
                 extra_password.clone(),
             )),
+            session_invalidated_callback: Arc::new(move || session_app.remove_ended_session()),
             extra_password,
             status: RwLock::new(AuthStatus::Unavailable),
             status_transition_lock: AsyncMutex::new(()),
@@ -142,17 +144,16 @@ impl AuthState {
         self.reset_locked(context, true).await
     }
 
-    /// Removes the session locally if Proton ended it. Returns whether it did.
-    pub async fn handle_session_invalidated(&self, err: &anyhow::Error) -> Result<bool> {
-        if !err.is_session_invalidated() {
-            return Ok(false);
-        }
-
+    pub async fn remove_ended_session(&self) -> Result<bool> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let context = match &*self.read_status()? {
             AuthStatus::LoggedIn(context, _) => context.clone(),
-            _ => return Ok(true),
+            _ => return Ok(false),
         };
+
+        if context.has_session().await {
+            return Ok(false);
+        }
 
         log::warn!("Removing the session that Proton ended");
         self.reset_locked(context, false).await?;
@@ -204,6 +205,12 @@ impl AuthState {
 
                 Ok(AuthStatus::LoggedOut(self.open_context().await?))
             }
+            SavedSession::Ended => {
+                log::warn!("Removing the local data of the ended session");
+                context.discard(false).await;
+
+                Ok(AuthStatus::LoggedOut(self.open_context().await?))
+            }
         }
     }
 
@@ -234,6 +241,7 @@ impl AuthState {
             session_dir,
             self.event_handler.clone(),
             self.credential_provider.clone(),
+            self.session_invalidated_callback.clone(),
         )
         .await
     }

@@ -6478,6 +6478,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "totp-rs",
  "tracing",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
@@ -8898,6 +8899,7 @@ dependencies = [
  "hmac 0.12.1",
  "sha1",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]

@@ -25,13 +25,21 @@ impl ItemLogin {
     }
 
     pub fn get_totp_code(&self) -> Result<String> {
-        let totp = TOTP::from_uri(&self.totp_uri).map_err(|err| Error::Totp(format!("{err:?}")))?;
+        // `TOTP::from_uri` takes any text that isn't a URI as the secret, even an empty one
+        if self.totp_uri.trim().is_empty() {
+            return Err(Error::Totp("the item has no TOTP".into()));
+        }
+
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|err| Error::Totp(err.to_string()))?
             .as_secs();
 
-        totp.generate_token(now)
-            .map_err(|err| Error::Totp(format!("{err:?}")))
+        let mut totp =
+            TOTP::from_uri(&self.totp_uri).map_err(|err| Error::Totp(format!("{err:?}")))?;
+        let code = totp.generate_token(now);
+        totp.secret.zeroize();
+
+        code.map_err(|err| Error::Totp(format!("{err:?}")))
     }
 }

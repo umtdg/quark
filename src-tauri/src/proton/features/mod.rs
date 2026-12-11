@@ -45,6 +45,8 @@ use pass_db::DatabaseManager;
 use pass_fs::RealFsStorage;
 use tokio::sync::RwLock;
 
+pub type SessionInvalidatedCallback = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 pub struct QuarkClientFeatures {
     pub base_dir: PathBuf,
@@ -57,13 +59,18 @@ pub struct QuarkClientFeatures {
     pub core_event_storage: Arc<DatabaseCoreEventStorage>,
     pub organization_policy_storage: Arc<DatabaseOrganizationPolicyStorage>,
     pub user_id: Arc<RwLock<Option<String>>>,
+    pub session_invalidated_callback: SessionInvalidatedCallback,
 
     #[allow(dead_code)]
     pub database_manager: DatabaseManager,
 }
 
 impl QuarkClientFeatures {
-    pub async fn new(base_dir: PathBuf, key_provider: Arc<dyn LocalKeyProvider>) -> Result<Self> {
+    pub async fn new(
+        base_dir: PathBuf,
+        key_provider: Arc<dyn LocalKeyProvider>,
+        session_invalidated_callback: SessionInvalidatedCallback,
+    ) -> Result<Self> {
         // Get the encryption key for the database
         let encryption_key = key_provider
             .get_key()
@@ -100,6 +107,7 @@ impl QuarkClientFeatures {
             core_event_storage,
             organization_policy_storage,
             key_provider,
+            session_invalidated_callback,
         })
     }
 
@@ -147,8 +155,8 @@ impl ClientFeatures for QuarkClientFeatures {
     }
 
     async fn on_session_invalidated(&self) -> Result<()> {
-        // local data is removed by `AuthState`, after the session store is flushed
         log::warn!("Proton ended the session");
+        (self.session_invalidated_callback)();
         Ok(())
     }
 }
