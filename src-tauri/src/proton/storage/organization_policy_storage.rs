@@ -21,10 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/storage/organization_policy_storage.rs
- *
- *  Changes: updated import paths, and `is_stale` is a `const fn`.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use std::sync::Arc;

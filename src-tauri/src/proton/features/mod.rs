@@ -21,12 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/features/mod.rs
- *
- *  Changes: `CliClientFeatures` renamed to `QuarkClientFeatures`, which receives its
- *  key provider (only the keyring one is used); no telemetry; `on_session_invalidated`
- *  only logs, as Quark removes the local data itself.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 pub(crate) mod keyring;

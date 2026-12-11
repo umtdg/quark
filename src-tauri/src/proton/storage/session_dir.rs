@@ -21,13 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/utils.rs: `get_base_dir` and `validate_session_dir_permissions`
- *  - pass-cli/src/commands/logout.rs: `remove_local_data`
- *
- *  Changes: the session folder is inside the data folder of Quark, without an
- *  environment variable override; `remove_local_data` takes the folder and logs instead
- *  of printing.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use std::path::{Path, PathBuf};

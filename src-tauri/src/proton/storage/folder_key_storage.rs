@@ -21,10 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/storage/folder_key_storage.rs
- *
- *  Changes: `let ... else` instead of `match`, and logs through `log` instead of `tracing`.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use std::sync::Arc;

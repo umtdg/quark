@@ -21,15 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/auth/auth_helpers.rs: `create_client_config_with_base_dir` and
- *    `create_authenticator_with_config`
- *  - pass-cli/src/commands/login.rs: `run` and `after_login`
- *  - pass-cli/src/commands/logout.rs: `run`
- *  - pass-cli/src/main.rs: `run_command`
- *
- *  Changes: combined into `AuthContext`; web login only; the `can_use_cli` check is
- *  only logged; no default vault is created; incomplete logins are detected and discarded.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use std::path::PathBuf;

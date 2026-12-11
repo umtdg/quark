@@ -19,8 +19,7 @@
 
 /*
  *  Copied unmodified for Quark by Umut Dağ, 2026-12-09, from
- *  Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/storage/session_storage.rs
+ *  Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use super::FileSessionLock;

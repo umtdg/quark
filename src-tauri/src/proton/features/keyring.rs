@@ -21,13 +21,7 @@
  *  Modified for Quark by Umut Dağ, 2026-12-09.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
- *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1):
- *  - pass-cli/src/features/keyring.rs
- *
- *  Changes: own keyring service, credential and environment variable names; the
- *  D-Bus Secret Service is the default Linux backend; keyring failures are returned as
- *  `KeyringKeyError` instead of ending the process; no migration of legacy credentials;
- *  logs through `log` instead of `tracing`.
+ *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
  */
 
 use std::path::PathBuf;
