@@ -1,6 +1,9 @@
-use crate::error::{Error, Result};
+use tauri::{AppHandle, Runtime};
+
+use crate::app::QuarkAppExt;
+use crate::error::Result;
 
 #[tauri::command]
-pub async fn refresh_items() -> Result<()> {
-    Err(Error::NotAvailable("Refreshing items"))
+pub async fn refresh_items<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+    app.refresh_items().await
 }

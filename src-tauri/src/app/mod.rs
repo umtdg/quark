@@ -28,6 +28,10 @@ pub trait QuarkAppExt<R: Runtime> {
 
     fn remove_ended_session(&self);
 
+    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send;
+
+    fn refresh_items_in_background(&self);
+
     fn clear_clipboard(&self) -> Result<()>;
 }
 
@@ -110,6 +114,10 @@ where
                 log::error!("Failed to log out: {err}");
             }
 
+            if let Err(err) = app.state::<ItemState>().clear() {
+                log::error!("Failed to clear the items: {err}");
+            }
+
             if let Err(err) = app.emit("state-changed", None::<&str>) {
                 log::error!("Failed to notify the window about the logout: {err}");
             }
@@ -126,8 +134,40 @@ where
                 Err(err) => log::error!("Failed to remove the session that Proton ended: {err}"),
             }
 
+            if let Err(err) = app.state::<ItemState>().clear() {
+                log::error!("Failed to clear the items: {err}");
+            }
+
             if let Err(err) = app.emit("state-changed", None::<&str>) {
                 log::error!("Failed to notify the window about the ended session: {err}");
+            }
+        });
+    }
+
+    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send {
+        // owned by the future, so that the future doesn't borrow `self`
+        let app = self.app_handle().clone();
+
+        async move {
+            let pass_client = app.state::<AuthState>().pass_client()?;
+            app.state::<ItemState>().refresh(&pass_client).await?;
+            app.emit("items-changed", None::<&str>)?;
+
+            Ok(())
+        }
+    }
+
+    fn refresh_items_in_background(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            let Err(err) = app.refresh_items().await else {
+                return;
+            };
+
+            log::error!("Failed to load the items: {err}");
+            if let Err(err) = app.emit("items-refresh-failed", err.to_string()) {
+                log::error!("Failed to notify the window about the failed refresh: {err}");
             }
         });
     }
@@ -152,6 +192,7 @@ pub fn launch_app<R: Runtime>(
     let _tray_icon = create_icon(app.handle())?;
 
     // managed before restoring, as Proton can report the restored session as ended right away
+    app.manage(ItemState::new());
     app.manage(AuthState::new(app.handle(), runtime_state.data_dir.clone()));
     if let Err(err) = tauri::async_runtime::block_on(app.state::<AuthState>().restore()) {
         log::error!("Could not open the local session storage: {err}");
@@ -159,7 +200,10 @@ pub fn launch_app<R: Runtime>(
 
     app.manage(app_config);
     app.manage(runtime_state);
-    app.manage(ItemState::new());
+
+    if matches!(app.state::<AuthState>().is_logged_in(), Ok(true)) {
+        app.refresh_items_in_background();
+    }
 
     log::info!("Runing application");
     app.run(|app, event| {

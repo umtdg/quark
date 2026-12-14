@@ -1,5 +1,6 @@
 mod cancel_login;
 mod copy_alt;
+mod copy_item;
 mod copy_primary;
 mod copy_secondary;
 mod get_items;
@@ -10,7 +11,6 @@ mod lock;
 mod login;
 mod refresh_items;
 mod submit_extra_password;
-mod test_fetch_item;
 mod unlock;
 
 pub use cancel_login::cancel_login;
@@ -25,5 +25,4 @@ pub use lock::lock;
 pub use login::login;
 pub use refresh_items::refresh_items;
 pub use submit_extra_password::submit_extra_password;
-pub use test_fetch_item::test_fetch_item;
 pub use unlock::unlock;

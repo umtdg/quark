@@ -4,21 +4,33 @@ use tauri::State;
 
 use crate::app::state::ItemState;
 use crate::error::Result;
-use crate::item::ItemRef;
+use crate::item::{ItemRef, ItemRefData};
 
 fn build_haystack(item_ref: &ItemRef) -> String {
     let mut fields = Vec::with_capacity(8);
 
     fields.push(item_ref.title.as_str());
     match &item_ref.data {
-        crate::item::item_ref::ItemRefData::Login { login, urls } => {
-            fields.push(login.as_str());
+        ItemRefData::Login {
+            username,
+            email,
+            urls,
+        } => {
+            fields.push(username.as_str());
+            fields.push(email.as_str());
             for url in urls {
                 fields.push(url.as_str());
             }
         }
-        crate::item::item_ref::ItemRefData::CreditCard { masked_number } => {
-            fields.push(masked_number.as_str());
+        ItemRefData::CreditCard { last_digits } => {
+            fields.push(last_digits.as_str());
+        }
+        ItemRefData::Identity { full_name, email } => {
+            fields.push(full_name.as_str());
+            fields.push(email.as_str());
+        }
+        ItemRefData::Wifi { ssid } => {
+            fields.push(ssid.as_str());
         }
     }
 

@@ -18,8 +18,8 @@ pub enum Error {
     #[error("No extra password was requested")]
     ExtraPasswordNotRequested,
 
-    #[error("{0} is not available yet")]
-    NotAvailable(&'static str),
+    #[error("The item no longer exists. Refresh the items and try again")]
+    ItemNotFound,
 
     #[error("Platform is not supported")]
     PlatformNotSupported,

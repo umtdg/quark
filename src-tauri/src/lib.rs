@@ -20,8 +20,7 @@ use crate::app::config::AppConfig;
 use crate::app::state::RuntimeState;
 use crate::commands::{
     cancel_login, copy_alt, copy_primary, copy_secondary, get_items, get_shortcut_action,
-    is_locked, is_logged_in, lock, login, refresh_items, submit_extra_password, test_fetch_item,
-    unlock,
+    is_locked, is_logged_in, lock, login, refresh_items, submit_extra_password, unlock,
 };
 use crate::error::Result;
 use crate::handlers::{global_shortcut_handler, on_multiple_instance, on_window_event};
@@ -96,7 +95,6 @@ fn build_app<R: Runtime>(context: Context<R>, app_config: &AppConfig) -> Result<
             is_locked,
             is_logged_in,
             get_shortcut_action,
-            test_fetch_item,
         ])
         .build(context)
         .map_err(Into::into)
