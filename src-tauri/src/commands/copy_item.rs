@@ -19,7 +19,7 @@ pub(super) async fn copy_item<R: Runtime>(
 ) -> Result<bool> {
     let Some(item_ref) = app.state::<ItemState>().get(&item_ref.composite_key())? else {
         log::debug!(
-            "No item matching composite key {:?}",
+            "No item matching composite key {:?}. Item may have been deleted since the last refresh",
             item_ref.composite_key()
         );
         return Err(Error::ItemNotFound);
@@ -38,6 +38,12 @@ pub(super) async fn copy_item<R: Runtime>(
         }
     };
 
+    if let Some(pass_client) = pass_client {
+        tauri::async_runtime::spawn(async move {
+            report_read(&pass_client, &item_ref.share_id, &item_ref.id).await;
+        });
+    }
+
     let Some(value) = value.filter(|value| !value.is_empty()) else {
         return Ok(false);
     };
@@ -48,12 +54,6 @@ pub(super) async fn copy_item<R: Runtime>(
     let clear_interval = Duration::from_secs(app.state::<AppConfig>().get_clear_interval() as u64);
     app.state::<RuntimeState>()
         .reset_clear_clipboard_handler(&app, clear_interval)?;
-
-    if let Some(pass_client) = pass_client {
-        tauri::async_runtime::spawn(async move {
-            report_read(&pass_client, &item_ref.share_id, &item_ref.id).await;
-        });
-    }
 
     Ok(true)
 }
