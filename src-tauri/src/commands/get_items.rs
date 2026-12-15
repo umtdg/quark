@@ -59,7 +59,7 @@ pub fn get_items(item_state: State<'_, ItemState>, query: String) -> Result<Vec<
         })
         .collect();
 
-    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.sort_by_key(|score| std::cmp::Reverse(score.1));
 
     Ok(scored
         .into_iter()
