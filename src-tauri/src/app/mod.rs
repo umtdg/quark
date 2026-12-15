@@ -1,18 +1,16 @@
 pub mod cli;
 pub mod config;
-pub mod crypto;
-pub mod shell;
 pub mod state;
 pub mod tray;
 
 #[cfg(target_os = "macos")]
 pub mod panel;
 
-use tauri::{App, Context, Emitter, Manager, Runtime, WebviewWindow};
+use tauri::{App, Context, Emitter, Manager, RunEvent, Runtime, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use config::AppConfig;
-use state::{AppState, CryptoState, ItemState, RuntimeState};
+use state::{AuthState, ItemState, RuntimeState};
 use tray::create_icon;
 
 use crate::error::{Error, Result};
@@ -25,6 +23,14 @@ pub trait QuarkAppExt<R: Runtime> {
     fn hide_window(&self) -> Result<()>;
 
     fn lock(&self) -> Result<()>;
+
+    fn logout(&self);
+
+    fn remove_ended_session(&self);
+
+    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send;
+
+    fn refresh_items_in_background(&self);
 
     fn clear_clipboard(&self) -> Result<()>;
 }
@@ -95,12 +101,75 @@ where
     }
 
     fn lock(&self) -> Result<()> {
-        log::info!("Locking application");
-
-        self.state::<ItemState>().lock()?;
-        self.emit("state-changed", None::<&str>)?;
+        log::warn!("Locking is not implemented yet");
 
         Ok(())
+    }
+
+    fn logout(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            if let Err(err) = app.state::<AuthState>().logout().await {
+                log::error!("Failed to log out: {err}");
+            }
+
+            if let Err(err) = app.state::<ItemState>().clear() {
+                log::error!("Failed to clear the items: {err}");
+            }
+
+            if let Err(err) = app.emit("state-changed", None::<&str>) {
+                log::error!("Failed to notify the window about the logout: {err}");
+            }
+        });
+    }
+
+    fn remove_ended_session(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            match app.state::<AuthState>().remove_ended_session().await {
+                Ok(false) => return,
+                Ok(true) => {}
+                Err(err) => log::error!("Failed to remove the session that Proton ended: {err}"),
+            }
+
+            if let Err(err) = app.state::<ItemState>().clear() {
+                log::error!("Failed to clear the items: {err}");
+            }
+
+            if let Err(err) = app.emit("state-changed", None::<&str>) {
+                log::error!("Failed to notify the window about the ended session: {err}");
+            }
+        });
+    }
+
+    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send {
+        // owned by the future, so that the future doesn't borrow `self`
+        let app = self.app_handle().clone();
+
+        async move {
+            let pass_client = app.state::<AuthState>().pass_client()?;
+            app.state::<ItemState>().refresh(&pass_client).await?;
+            app.emit("items-changed", None::<&str>)?;
+
+            Ok(())
+        }
+    }
+
+    fn refresh_items_in_background(&self) {
+        let app = self.app_handle().clone();
+
+        tauri::async_runtime::spawn(async move {
+            let Err(err) = app.refresh_items().await else {
+                return;
+            };
+
+            log::error!("Failed to load the items: {err}");
+            if let Err(err) = app.emit("items-refresh-failed", err.to_string()) {
+                log::error!("Failed to notify the window about the failed refresh: {err}");
+            }
+        });
     }
 
     fn clear_clipboard(&self) -> Result<()> {
@@ -122,26 +191,28 @@ pub fn launch_app<R: Runtime>(
 
     let _tray_icon = create_icon(app.handle())?;
 
-    let item_state_path = runtime_state.data_dir.join(ItemState::FILE_NAME);
-    let item_state: ItemState = ItemState::load_or_new(item_state_path)?;
-
-    let crypto_state_path = runtime_state.data_dir.join(CryptoState::FILE_NAME);
-    let crypto_state: Option<CryptoState> = CryptoState::load_or(&crypto_state_path, |_| {
-        log::info!("No crypto state is found. Setting first_launch = true");
-        runtime_state.set_first_launch(true)?;
-
-        Ok(None)
-    })?;
+    // managed before restoring, as Proton can report the restored session as ended right away
+    app.manage(ItemState::new());
+    app.manage(AuthState::new(app.handle(), runtime_state.data_dir.clone()));
+    if let Err(err) = tauri::async_runtime::block_on(app.state::<AuthState>().restore()) {
+        log::error!("Could not open the local session storage: {err}");
+    }
 
     app.manage(app_config);
     app.manage(runtime_state);
-    app.manage(item_state);
-    if let Some(crypto_state) = crypto_state {
-        app.manage(crypto_state);
+
+    if matches!(app.state::<AuthState>().is_logged_in(), Ok(true)) {
+        app.refresh_items_in_background();
     }
 
     log::info!("Runing application");
-    app.run(|_, _| {});
+    app.run(|app, event| {
+        if let RunEvent::Exit = event
+            && let Err(err) = tauri::async_runtime::block_on(app.state::<AuthState>().flush())
+        {
+            log::error!("Failed to save the session: {err}");
+        }
+    });
 
     Ok(())
 }

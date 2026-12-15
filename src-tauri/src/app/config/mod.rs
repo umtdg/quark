@@ -18,8 +18,6 @@ pub use shortcut::{ShortcutAction, ShortcutConfig, ShortcutMap};
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    pass_cli_path: String,
-
     #[serde(with = "log_level")]
     log_level: LevelFilter,
 
@@ -43,7 +41,6 @@ impl Default for AppConfig {
         let global_shortcut_map: GlobalShortcutMap = (&global_shortcuts).into();
 
         Self {
-            pass_cli_path: AppConfig::DEFAULT_PASS_CLI_PATH.into(),
             log_level: LevelFilter::Info,
             clear_interval: 120,
             shortcuts,
@@ -56,7 +53,6 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub const FILE_NAME: &str = "config.toml";
-    pub const DEFAULT_PASS_CLI_PATH: &str = "pass-cli";
 
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path = path.as_ref();
@@ -77,14 +73,6 @@ impl AppConfig {
         if let Some(log_level) = cli.log_level {
             self.log_level = log_level;
         }
-
-        if let Some(pass_cli_path) = &cli.pass_cli {
-            self.pass_cli_path = pass_cli_path.clone();
-        }
-    }
-
-    pub fn get_pass_cli_path(&self) -> &str {
-        &self.pass_cli_path
     }
 
     pub fn get_level_filter(&self) -> LevelFilter {

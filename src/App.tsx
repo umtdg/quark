@@ -3,12 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion, getName } from "@tauri-apps/api/app";
 
-import { LockScreen, QuickAccess, Setup } from "./pages";
+import { Login, QuickAccess } from "./pages";
 import { listen } from "@tauri-apps/api/event";
 
 export default function App() {
-  const [isLocked, setIsLocked] = useState(true);
-  const [isFirstLaunch, setIsFirstLaunch] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
 
@@ -20,8 +19,7 @@ export default function App() {
   }
 
   function checkState() {
-    invoke<boolean>("is_first_launch").then(setIsFirstLaunch);
-    invoke<boolean>("is_locked").then(setIsLocked);
+    invoke<boolean>("is_logged_in").then(setIsLoggedIn);
   }
 
   useEffect(checkState, []);
@@ -44,7 +42,7 @@ export default function App() {
       onKeyDown={handleKeyDown}
       className="h-screen w-full flex flex-col items-center justify-center bg-bg text-text"
     >
-      {isFirstLaunch ? <Setup /> : isLocked ? <LockScreen /> : <QuickAccess />}
+      {isLoggedIn ? <QuickAccess /> : <Login />}
       <span className="fixed bottom-1 right-1 text-xs text-text/60">
         {name ?? "Unknown"} v{version ?? "0.0.0"}
       </span>

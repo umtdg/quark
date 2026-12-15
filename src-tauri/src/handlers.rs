@@ -4,6 +4,7 @@ use tauri_plugin_global_shortcut::{Shortcut, ShortcutEvent, ShortcutState};
 
 use crate::app::cli::{Cli, CommandContext};
 use crate::app::config::AppConfig;
+use crate::app::state::AuthState;
 use crate::app::QuarkAppExt;
 
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
@@ -14,7 +15,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             window.hide().unwrap();
             api.prevent_close();
         }
-        WindowEvent::Focused(false) => {
+        WindowEvent::Focused(false) if window.state::<AuthState>().is_logged_in().unwrap() => {
             log::debug!("Window lost focus, hiding");
 
             window.hide().unwrap();

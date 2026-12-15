@@ -2,40 +2,65 @@ import React, { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { Alert, AlertKind, Refresh, Lock } from "../components";
+import { Alert, AlertKind, Refresh } from "../components";
 import useWindowFocus from "../hooks/useWindowFocus";
 import useShortcuts from "../hooks/useShortcuts";
 
 interface ItemRefLogin {
   type: "login";
-  login: string;
+  username: string;
+  email: string;
   urls: string[];
 }
 
 interface ItemRefCreditCard {
   type: "credit_card";
-  masked_number: string;
+  last_digits: string;
 }
 
-type ItemRefData = ItemRefLogin | ItemRefCreditCard;
+interface ItemRefIdentity {
+  type: "identity";
+  full_name: string;
+  email: string;
+}
+
+interface ItemRefWifi {
+  type: "wifi";
+  ssid: string;
+}
+
+type ItemRefData = ItemRefLogin | ItemRefCreditCard | ItemRefIdentity | ItemRefWifi;
 
 interface ItemRef {
   id: string;
-  shareId: string;
+  share_id: string;
   title: string;
   data: ItemRefData;
 }
 
+const ITEM_TYPE_NAMES: Record<ItemRefData["type"], string> = {
+  login: "Login",
+  credit_card: "Credit card",
+  identity: "Identity",
+  wifi: "Wi-Fi",
+};
+
+function joinNonEmpty(values: string[], separator: string): string {
+  return values.filter((value) => value.length > 0).join(separator);
+}
+
 function getItemInfo(itemRef: ItemRef): string {
   switch (itemRef.data.type) {
-    case "login":
-      if (itemRef.data.urls.length > 0) {
-        return `${itemRef.data.login} - ${itemRef.data.urls.join(", ")}`;
-      } else {
-        return itemRef.data.login;
-      }
+    case "login": {
+      const login = itemRef.data.username || itemRef.data.email;
+      return joinNonEmpty([login, itemRef.data.urls.join(", ")], " - ");
+    }
     case "credit_card":
-      return itemRef.data.masked_number;
+      return itemRef.data.last_digits ? `•••• ${itemRef.data.last_digits}` : "";
+    case "identity":
+      return joinNonEmpty([itemRef.data.full_name, itemRef.data.email], " - ");
+    case "wifi":
+      return itemRef.data.ssid;
   }
 }
 
@@ -68,9 +93,15 @@ export default function QuickAccess() {
           return;
         }
 
-        invoke(action, { itemRef: selectedRef }).catch((reason) => {
-          setError(reason, `Failed to copy item: ${action}`);
-        });
+        invoke<boolean>(action, { itemRef: selectedRef })
+          .then((copied) => {
+            if (!copied) {
+              setMessage({ kind: "info", text: "Nothing to copy for this item" });
+            }
+          })
+          .catch((reason) => {
+            setError(reason, `Failed to copy item: ${action}`);
+          });
         break;
       case "lock":
         lock();
@@ -144,6 +175,24 @@ export default function QuickAccess() {
     };
   });
 
+  useEffect(() => {
+    const unlisten = listen("items-changed", getItems);
+
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  });
+
+  useEffect(() => {
+    const unlisten = listen<string>("items-refresh-failed", (event) => {
+      setError(event.payload, "Failed to load items");
+    });
+
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  });
+
   return (
     <div
       tabIndex={-1}
@@ -173,28 +222,26 @@ export default function QuickAccess() {
         >
           <Refresh className={`w-5 h-5 fill-primary ${refreshing ? "animate-spin" : ""}`} />
         </button>
-        <button
-          disabled={refreshing}
-          onClick={refreshing ? undefined : lock}
-          className="p-2 rounded-lg hover:bg-text/10 cursor-pointer"
-        >
-          <Lock className="w-5 h-5 fill-primary" />
-        </button>
       </div>
 
       <ul ref={listRef} className="flex-1 overflow-y-auto">
         {items.map((item, index) => {
           return (
             <li
-              key={item.id}
+              key={`${item.share_id}/${item.id}`}
               onClick={() => setSelectedIndex(index)}
               className={
-                "px-4 py-3 cursor-pointer hover:bg-text/10" +
-                (index === selectedIndex && " bg-text/20")
+                "flex items-center gap-2 px-4 py-3 cursor-pointer hover:bg-text/10" +
+                (index === selectedIndex ? " bg-text/20" : "")
               }
             >
-              <div className="text-sm font-medium">{item.title}</div>
-              <div className="text-xs text-text/50 line-clamp-1">{getItemInfo(item)}</div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium truncate">{item.title}</div>
+                <div className="text-xs text-text/50 line-clamp-1">{getItemInfo(item)}</div>
+              </div>
+              <span className="shrink-0 text-xs text-text/50">
+                {ITEM_TYPE_NAMES[item.data.type]}
+              </span>
             </li>
           );
         })}

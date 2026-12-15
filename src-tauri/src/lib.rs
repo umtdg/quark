@@ -1,11 +1,17 @@
+// required by the futures of the Proton crates, same as in pass-cli
+#![recursion_limit = "256"]
+
 pub mod app;
 pub mod commands;
+pub mod constants;
 pub mod error;
 pub mod handlers;
 pub mod item;
 pub mod serde;
+pub mod proton;
 
 use clap::Parser;
+use log::LevelFilter;
 use tauri::plugin::TauriPlugin;
 use tauri::{App, Builder, Context, Runtime, Wry};
 
@@ -13,8 +19,8 @@ use crate::app::cli::{Cli, CommandContext};
 use crate::app::config::AppConfig;
 use crate::app::state::RuntimeState;
 use crate::commands::{
-    copy_alt, copy_primary, copy_secondary, get_items, get_shortcut_action, init_crypto,
-    is_first_launch, is_locked, lock, refresh_items, unlock,
+    cancel_login, copy_alt, copy_primary, copy_secondary, get_items, get_shortcut_action,
+    is_locked, is_logged_in, lock, login, refresh_items, submit_extra_password, unlock,
 };
 use crate::error::Result;
 use crate::handlers::{global_shortcut_handler, on_multiple_instance, on_window_event};
@@ -28,6 +34,7 @@ fn build_log<R: Runtime>(app_config: &AppConfig) -> TauriPlugin<R> {
         .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(2))
         .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
         .level(app_config.get_level_filter())
+        .level_for("muon", LevelFilter::Off)
         .build()
 }
 
@@ -42,7 +49,7 @@ fn build_app<R: Runtime>(context: Context<R>, app_config: &AppConfig) -> Result<
     let builder = Builder::<R>::new()
         .plugin(build_log(app_config))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(on_multiple_instance))
         .plugin(build_global_shortcut(app_config)?);
 
@@ -80,11 +87,13 @@ fn build_app<R: Runtime>(context: Context<R>, app_config: &AppConfig) -> Result<
             copy_alt,
             refresh_items,
             get_items,
-            init_crypto,
+            login,
+            cancel_login,
+            submit_extra_password,
             lock,
             unlock,
             is_locked,
-            is_first_launch,
+            is_logged_in,
             get_shortcut_action,
         ])
         .build(context)
@@ -106,7 +115,7 @@ pub fn run() -> Result<()> {
 
     let bundle_identifier = &context.config().identifier;
 
-    let runtime_state = RuntimeState::new(bundle_identifier.as_str(), false)?;
+    let runtime_state = RuntimeState::new(bundle_identifier.as_str())?;
 
     let config_path = match &cli.config {
         Some(config_path) => config_path.clone(),
@@ -115,6 +124,10 @@ pub fn run() -> Result<()> {
     let mut app_config = AppConfig::load(config_path)?;
     app_config.merge(&cli);
 
+    #[cfg(not(target_os = "macos"))]
+    let app: App<Wry> = build_app(context, &app_config)?;
+
+    #[cfg(target_os = "macos")]
     let mut app: App<Wry> = build_app(context, &app_config)?;
 
     // if we end up here, it means that single instance plugin didn't pick up
