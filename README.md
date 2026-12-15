@@ -127,15 +127,17 @@ $ quark --help
 Usage: quark [OPTIONS] [COMMAND]
 
 Commands:
-  show
-  lock
-  quit
-  help  Print this message or the help of the given subcommand(s)
+  version  Print application version [aliases: v]
+  info     Print information about the application [aliases: i]
+  show     Show window of running application or start a new application [default] [aliases: s]
+  lock     Lock running application [aliases: l]
+  logout   Log out of Proton in running application
+  quit     Quit running application [aliases: q]
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
-  -c, --config <CONFIG>
-  -l, --log-level <LOG_LEVEL>
-  -p, --pass-cli <PASS_CLI>
+  -c, --config <CONFIG>        Path to config file
+  -l, --log-level <LOG_LEVEL>  Log level
   -h, --help                   Print help
 ```
 
@@ -172,17 +174,15 @@ There is an MSI installer for Windows. This installer is not signed.
 - [x] Add support for launching directly to tray instead of creating a window
 - [ ] Add configurable keyboard shortcuts
 
-## Acknowledgements
+## Attributions
 
-Quark talks to Proton Pass through Proton's own Rust libraries: `pass`, `pass-db`
-and `pass-fs` from [Proton Pass CLI](https://github.com/protonpass/pass-cli),
-and [proton-pass-common](https://github.com/protonpass/proton-pass-common), all
+Quark  Proton's own Rust libraries: `pass`, `pass-db` and `pass-fs` from
+[Proton Pass CLI](https://github.com/protonpass/pass-cli), and
+[proton-pass-common](https://github.com/protonpass/proton-pass-common). All
 copyright Proton AG and licensed under the GNU GPL, version 3 or later.
 
 Code copied or adapted from Proton Pass CLI 2.8.1 is in
-[`src-tauri/src/proton`](src-tauri/src/proton). Each of those files starts with
-Proton's copyright and license notice, followed by a notice describing what was
-changed for Quark.
+[`src-tauri/src/proton`](src-tauri/src/proton).
 
 Quark is an independent project, and is not affiliated with or endorsed by
 Proton AG. Proton and Proton Pass are trademarks of Proton AG.
@@ -195,7 +195,5 @@ Quark is free software: you can redistribute it and/or modify it under the terms
 of the GNU General Public License as published by the Free Software Foundation,
 either version 3 of the License, or (at your option) any later version. See
 [LICENSE](LICENSE) for the full text.
-
-Versions up to and including v0.2.8 were released under the MIT License.
 
 <!-- :vim set sw=2 ts=2 sts=2 sw=80: -->
