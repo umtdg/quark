@@ -12,6 +12,13 @@ use crate::item::{CopyField, FieldSource, ItemRef};
 use crate::proton::items::{ItemExt, fetch_item, report_read};
 
 /// Copies `field` of the item. Returns false if the item has nothing to copy for it.
+///
+/// | Type        | Primary           | Secondary     | Alt           |
+/// |-------------|-------------------|---------------|---------------|
+/// | Login       | username or email | password      | TOTP code     |
+/// | Credit card | number            | security code | expiry date   |
+/// | Identity    | full name         | email         | phone number  |
+/// | Wi-Fi       | network name      | password      |               |
 pub(super) async fn copy_item<R: Runtime>(
     app: AppHandle<R>,
     item_ref: ItemRef,

@@ -81,7 +81,7 @@ impl FileSessionLock {
             let waited = started.elapsed();
             if waited >= next_warning {
                 log::warn!(
-                    "Waited {}s for another pass-cli process to release the session lock ({:?})",
+                    "Waited {}s for the session lock ({:?})",
                     waited.as_secs(),
                     mode
                 );

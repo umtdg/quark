@@ -1,6 +1,6 @@
 [package]
 name = "quark"
-description = "Quick access for Proton Pass using pass-cli"
+description = "Quick access for Proton Pass"
 authors = ["me@umtdg.com <Umut Dag>"]
 license = "GPL-3.0-or-later"
 edition = "2024"

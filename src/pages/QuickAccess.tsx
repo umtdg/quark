@@ -18,11 +18,6 @@ interface ItemRefCreditCard {
   last_digits: string;
 }
 
-interface ItemRefAlias {
-  type: "alias";
-  email: string;
-}
-
 interface ItemRefIdentity {
   type: "identity";
   full_name: string;
@@ -34,7 +29,7 @@ interface ItemRefWifi {
   ssid: string;
 }
 
-type ItemRefData = ItemRefLogin | ItemRefCreditCard | ItemRefAlias | ItemRefIdentity | ItemRefWifi;
+type ItemRefData = ItemRefLogin | ItemRefCreditCard | ItemRefIdentity | ItemRefWifi;
 
 interface ItemRef {
   id: string;
@@ -46,7 +41,6 @@ interface ItemRef {
 const ITEM_TYPE_NAMES: Record<ItemRefData["type"], string> = {
   login: "Login",
   credit_card: "Credit card",
-  alias: "Alias",
   identity: "Identity",
   wifi: "Wi-Fi",
 };
@@ -63,8 +57,6 @@ function getItemInfo(itemRef: ItemRef): string {
     }
     case "credit_card":
       return itemRef.data.last_digits ? `•••• ${itemRef.data.last_digits}` : "";
-    case "alias":
-      return itemRef.data.email;
     case "identity":
       return joinNonEmpty([itemRef.data.full_name, itemRef.data.email], " - ");
     case "wifi":
