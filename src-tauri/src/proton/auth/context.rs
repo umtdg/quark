@@ -18,7 +18,7 @@
  */
 
 /*
- *  Modified for Quark by Umut Dağ, 2026-12-09.
+ *  Modified for Quark by Umut Dağ.
  *  Modifications Copyright (c) 2026 Umut Dağ, under the same license.
  *
  *  Based on Proton Pass CLI 2.8.1 (https://github.com/protonpass/pass-cli/tree/2.8.1)
