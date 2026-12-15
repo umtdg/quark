@@ -25,6 +25,9 @@ pub struct ItemState {
     refresh_lock: AsyncMutex<()>,
 }
 
+type ReadGuard<'a> = RwLockReadGuard<'a, HashMap<String, ItemRef>>;
+type WriteGuard<'a> = RwLockWriteGuard<'a, HashMap<String, ItemRef>>;
+
 impl ItemState {
     pub fn new() -> Self {
         Self::default()
@@ -79,14 +82,14 @@ impl ItemState {
         Ok(())
     }
 
-    fn read_item_refs(&self) -> Result<RwLockReadGuard<'_, HashMap<String, ItemRef>>> {
+    fn read_item_refs(&self) -> Result<ReadGuard<'_>> {
         log::trace!("Waiting items for read");
         self.item_refs
             .read()
             .map_err(|_| Error::TryLock("items".into()))
     }
 
-    fn write_item_refs(&self) -> Result<RwLockWriteGuard<'_, HashMap<String, ItemRef>>> {
+    fn write_item_refs(&self) -> Result<WriteGuard<'_>> {
         log::trace!("Waiting items for write");
         self.item_refs
             .write()
