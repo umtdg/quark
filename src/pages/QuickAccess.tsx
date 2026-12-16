@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { Alert, AlertKind, Refresh } from "../components";
+import { Alert, AlertKind, Lock, Refresh } from "../components";
 import useWindowFocus from "../hooks/useWindowFocus";
 import useShortcuts from "../hooks/useShortcuts";
 
@@ -221,6 +221,9 @@ export default function QuickAccess() {
           className="p-2 rounded-lg hover:bg-text/10 cursor-pointer disabled:opacity-50 disabled:cursor-default"
         >
           <Refresh className={`w-5 h-5 fill-primary ${refreshing ? "animate-spin" : ""}`} />
+        </button>
+        <button onClick={lock} className="p-2 rounded-lg hover:bg-text/10 cursor-pointer">
+          <Lock className="w-5 h-5 fill-primary" />
         </button>
       </div>
 

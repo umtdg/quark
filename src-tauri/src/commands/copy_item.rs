@@ -38,7 +38,9 @@ pub(super) async fn copy_item<R: Runtime>(
         FieldSource::Proton => {
             let pass_client = app.state::<AuthState>().pass_client()?;
             let item = fetch_item(&pass_client, &item_ref.share_id, &item_ref.id)
-                .await?
+                .await
+                // Proton may have locked the session
+                .inspect_err(|_| app.check_lock_in_background())?
                 .ok_or(Error::ItemNotFound)?;
 
             (item.get_copy_value(field)?, Some(pass_client))

@@ -1,4 +1,5 @@
 mod global_shortcut;
+mod lock;
 mod shortcut;
 
 use std::path::Path;
@@ -13,6 +14,7 @@ use crate::error::Result;
 use crate::serde::log_level;
 
 pub use global_shortcut::{GlobalShortcutAction, GlobalShortcutConfig, GlobalShortcutMap};
+pub use lock::{LockConfig, LockMethod};
 pub use shortcut::{ShortcutAction, ShortcutConfig, ShortcutMap};
 
 #[derive(Debug, Deserialize)]
@@ -22,6 +24,8 @@ pub struct AppConfig {
     log_level: LevelFilter,
 
     clear_interval: u32,
+
+    lock: LockConfig,
 
     #[serde(skip)]
     shortcut_map: ShortcutMap,
@@ -43,6 +47,7 @@ impl Default for AppConfig {
         Self {
             log_level: LevelFilter::Info,
             clear_interval: 120,
+            lock: LockConfig::default(),
             shortcuts,
             global_shortcuts,
             shortcut_map,
@@ -81,6 +86,10 @@ impl AppConfig {
 
     pub fn get_clear_interval(&self) -> u32 {
         self.clear_interval
+    }
+
+    pub fn get_lock(&self) -> &LockConfig {
+        &self.lock
     }
 
     pub fn get_shortcut_action(&self, shortcut: &Shortcut) -> Option<&ShortcutAction> {

@@ -12,7 +12,13 @@ interface ExtraPasswordRequest {
   incorrect: boolean;
 }
 
-export default function Login() {
+interface LoginProps {
+  /** Why the user was signed out, shown until they sign in again */
+  notice?: string;
+  onDismissNotice?: () => void;
+}
+
+export default function Login({ notice, onDismissNotice }: LoginProps) {
   const [step, setStep] = useState<Step>("start");
   const [loginUrl, setLoginUrl] = useState<string | undefined>(undefined);
   const [extraPassword, setExtraPassword] = useState("");
@@ -43,6 +49,7 @@ export default function Login() {
   }, []);
 
   async function login() {
+    onDismissNotice?.();
     setError(undefined);
     setLoginUrl(undefined);
     setStep("browser");
@@ -111,6 +118,8 @@ export default function Login() {
       {step === "start" && (
         <>
           <h1 className="font-bold">Sign in with your Proton account</h1>
+
+          {notice && <p className="text-xs text-alert text-center">{notice}</p>}
 
           <button autoFocus onClick={login} className={buttonClassName}>
             Sign in
