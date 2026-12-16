@@ -1,0 +1,29 @@
+use tauri::{AppHandle, Emitter, Runtime, State};
+use zeroize::Zeroizing;
+
+use crate::app::QuarkAppExt;
+use crate::app::config::AppConfig;
+use crate::app::state::AuthState;
+use crate::error::Result;
+use crate::proton::lock::validate_pin;
+
+#[tauri::command]
+pub async fn create_pin<R: Runtime>(
+    app: AppHandle<R>,
+    config: State<'_, AppConfig>,
+    auth_state: State<'_, AuthState>,
+    pin: String,
+) -> Result<()> {
+    let pin = Zeroizing::new(pin);
+    validate_pin(&pin)?;
+
+    let lock_timeout = config.get_lock().timeout();
+    let result = auth_state.create_pin(&pin, lock_timeout).await;
+    if result.is_ok() {
+        app.refresh_items_in_background();
+    }
+
+    app.emit("state-changed", None::<&str>)?;
+
+    result
+}

@@ -219,6 +219,25 @@ impl AuthContext {
             log::error!("Error saving session: {err:#}");
         }
     }
+
+    /// Seconds after which Proton locks the session without requests, as last seen by quark.
+    /// `None` if the session has no lock.
+    pub fn lock_ttl(&self) -> Option<u32> {
+        self.store.read().get_session_lock_after_seconds()
+    }
+
+    pub async fn save_lock_ttl(&self, lock_ttl: Option<u32>) -> Result<()> {
+        let snapshot = {
+            let mut store_guard = self.store.write();
+            store_guard.set_session_lock_after_seconds(lock_ttl);
+            store_guard.clone()
+        };
+
+        snapshot
+            .persist_now()
+            .await
+            .context("Error saving the session lock")
+    }
 }
 
 fn create_client_config(base_dir: PathBuf) -> Result<ClientConfig> {

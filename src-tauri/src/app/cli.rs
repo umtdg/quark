@@ -105,7 +105,9 @@ impl Cli {
             },
             Command::Lock => match context {
                 CommandContext::SingleInstance { app_handle } => {
-                    app_handle.lock().expect("failed to lock application")
+                    if let Err(err) = app_handle.lock() {
+                        log::error!("Failed to lock: {err}");
+                    }
                 }
                 _ => eprintln!("There is no instance of the application running"),
             },
