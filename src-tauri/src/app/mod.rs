@@ -14,19 +14,17 @@ use state::{AuthState, ItemState, LockStatus, RuntimeState};
 use tray::create_icon;
 
 use crate::error::{Error, Result};
+use crate::handlers::{on_hide_window, on_show_window};
 
 pub trait QuarkAppExt<R: Runtime> {
     fn get_main_window(&self) -> Result<WebviewWindow<R>>;
 
-    /// Stops the lock timer, and locks first if the window was hidden for the lock timeout
     fn show_window(&self) -> Result<()>;
 
-    /// Starts the lock timer. The window must only be hidden through here.
     fn hide_window(&self) -> Result<()>;
 
     fn lock(&self) -> Result<()>;
 
-    /// Updates the lock from Proton's, see [`AuthState::check_lock`]
     fn check_lock_in_background(&self);
 
     fn logout(&self);
@@ -256,40 +254,6 @@ where
         .cancel_clear_clipboard_handler()?
     {
         app.clear_clipboard()?;
-    }
-
-    Ok(())
-}
-
-fn on_show_window<R, M>(app: &M) -> Result<()>
-where
-    R: Runtime,
-    M: Manager<R> + Emitter<R>,
-{
-    if app.state::<RuntimeState>().stop_lock_timer()? {
-        log::info!("Locking, as the window was hidden for the lock timeout");
-        app.lock()?;
-    }
-
-    Ok(())
-}
-
-fn on_hide_window<R, M>(app: &M) -> Result<()>
-where
-    R: Runtime,
-    M: Manager<R> + Emitter<R>,
-{
-    if !app.state::<AuthState>().is_unlocked()? {
-        return Ok(());
-    }
-
-    let timeout = app.state::<AppConfig>().get_lock().timeout();
-    if app
-        .state::<RuntimeState>()
-        .start_lock_timer(app.app_handle(), timeout)?
-    {
-        // restarts Proton's lock time along with quark's
-        app.check_lock_in_background();
     }
 
     Ok(())
