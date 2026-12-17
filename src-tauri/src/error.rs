@@ -36,27 +36,6 @@ pub enum Error {
     #[error("Application is locked")]
     Locked,
 
-    #[error("The PIN must be {} digits", crate::proton::lock::PIN_LENGTH)]
-    InvalidPin,
-
-    #[error("Incorrect PIN, try again")]
-    IncorrectPin,
-
-    #[error("Signed out after too many incorrect PIN attempts")]
-    TooManyPinAttempts,
-
-    #[error("Create a PIN first")]
-    PinRequired,
-
-    #[error("This session already has a PIN")]
-    PinAlreadyCreated,
-
-    #[error("Your session has ended. Sign in again")]
-    SessionEnded,
-
-    #[error("Could not reach Proton: {0:#}")]
-    ProtonUnreachable(anyhow::Error),
-
     #[error("Tauri error: {0}")]
     Tauri(#[from] tauri::Error),
 

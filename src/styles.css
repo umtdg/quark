@@ -9,21 +9,6 @@
   }
 }
 
-@keyframes shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20%,
-  60% {
-    transform: translateX(-6px);
-  }
-  40%,
-  80% {
-    transform: translateX(6px);
-  }
-}
-
 @theme {
   --color-bg: #1f1f31;
   --color-primary: #caaaff;
@@ -34,7 +19,6 @@
   --color-alert: #f08fa4;
 
   --animate-slide-up: slideUp 0.5s ease-out;
-  --animate-shake: shake 0.4s ease-in-out;
 }
 
 input[type="password"]::-ms-reveal {

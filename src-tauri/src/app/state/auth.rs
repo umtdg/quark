@@ -1,10 +1,7 @@
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use pass::auth::{AuthEventHandler, CredentialProvider};
-use pass::{AnyhowErrorExt, SessionLockState};
-use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 use tokio::{sync::Mutex as AsyncMutex, task::AbortHandle};
 
@@ -17,33 +14,14 @@ use crate::proton::auth::{
     context::{AuthContext, SavedSession},
 };
 use crate::proton::features::SessionInvalidatedCallback;
-use crate::proton::lock::is_unreachable;
 use crate::proton::storage::{prepare_session_dir, remove_local_data};
-
-/// What the window shows
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AccessState {
-    LoggedOut,
-    PinRequired,
-    Locked,
-    Unlocked,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LockStatus {
-    /// The session has no lock yet, so the user needs to create a PIN
-    PinRequired,
-    Locked,
-    Unlocked,
-}
 
 enum AuthStatus {
     /// The local storage could not be opened, e.g. because the keyring is locked
     Unavailable,
     LoggedOut(Arc<AuthContext>),
     LoggingIn(Arc<AuthContext>, AbortHandle),
-    LoggedIn(Arc<AuthContext>, Box<QuarkPassClient>, LockStatus),
+    LoggedIn(Arc<AuthContext>, Box<QuarkPassClient>),
 }
 
 pub struct AuthState {
@@ -79,26 +57,9 @@ impl AuthState {
         Ok(matches!(*self.read_status()?, AuthStatus::LoggedIn(..)))
     }
 
-    pub fn access_state(&self) -> Result<AccessState> {
-        Ok(match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, _, LockStatus::PinRequired) => AccessState::PinRequired,
-            AuthStatus::LoggedIn(_, _, LockStatus::Locked) => AccessState::Locked,
-            AuthStatus::LoggedIn(_, _, LockStatus::Unlocked) => AccessState::Unlocked,
-            _ => AccessState::LoggedOut,
-        })
-    }
-
-    pub fn is_unlocked(&self) -> Result<bool> {
-        Ok(self.access_state()? == AccessState::Unlocked)
-    }
-
-    /// The client to access the items with, only while unlocked
     pub fn pass_client(&self) -> Result<QuarkPassClient> {
         match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, pass_client, LockStatus::Unlocked) => {
-                Ok(pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(..) => Err(Error::Locked),
+            AuthStatus::LoggedIn(_, pass_client) => Ok(pass_client.as_ref().clone()),
             _ => Err(Error::NotLoggedIn),
         }
     }
@@ -135,11 +96,7 @@ impl AuthState {
         let err = match result {
             Ok(Ok(pass_client)) => {
                 log::info!("Logged in");
-                self.set_status(AuthStatus::LoggedIn(
-                    context,
-                    Box::new(pass_client),
-                    LockStatus::PinRequired,
-                ))?;
+                self.set_status(AuthStatus::LoggedIn(context, Box::new(pass_client)))?;
                 return Ok(());
             }
             Ok(Err(err)) => Error::Pass(err),
@@ -175,7 +132,7 @@ impl AuthState {
         }
 
         let context = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, ..) => context.clone(),
+            AuthStatus::LoggedIn(context, _) => context.clone(),
             AuthStatus::LoggingIn(..) => return Err(Error::LoginInProgress),
             AuthStatus::LoggedOut(_) | AuthStatus::Unavailable => {
                 log::info!("Already logged out");
@@ -190,7 +147,7 @@ impl AuthState {
     pub async fn remove_ended_session(&self) -> Result<bool> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let context = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, ..) => context.clone(),
+            AuthStatus::LoggedIn(context, _) => context.clone(),
             _ => return Ok(false),
         };
 
@@ -208,202 +165,13 @@ impl AuthState {
         let context = match &*self.read_status()? {
             AuthStatus::LoggedOut(context)
             | AuthStatus::LoggingIn(context, _)
-            | AuthStatus::LoggedIn(context, ..) => context.clone(),
+            | AuthStatus::LoggedIn(context, _) => context.clone(),
             AuthStatus::Unavailable => return Ok(()),
         };
 
         context.flush_store().await;
 
         Ok(())
-    }
-
-    /// Registers `pin` with Proton as the session's lock, which locks the session after
-    /// `lock_ttl` without requests
-    pub async fn create_pin(&self, pin: &str, lock_ttl: Duration) -> Result<()> {
-        let _transition_guard = self.status_transition_lock.lock().await;
-        let (context, pass_client) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, LockStatus::PinRequired) => {
-                (context.clone(), pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(..) => return Err(Error::PinAlreadyCreated),
-            _ => return Err(Error::NotLoggedIn),
-        };
-
-        let lock_ttl = lock_ttl_secs(lock_ttl);
-        if let Err(err) = pass_client.lock_session(pin, lock_ttl).await {
-            // e.g. a lock that was created, but not saved before quark quit
-            if let Ok(server_state) = pass_client.get_session_lock_state().await
-                && server_state.has_lock()
-            {
-                log::warn!("The session already has a lock");
-                self.set_lock_status(LockStatus::Locked)?;
-                return Err(Error::PinAlreadyCreated);
-            }
-
-            return Err(request_error(err));
-        }
-
-        log::info!("Created the session lock");
-        if let Err(err) = context.save_lock_ttl(Some(lock_ttl)).await {
-            log::warn!("{err:#}");
-        }
-
-        self.set_lock_status(LockStatus::Unlocked)?;
-        spawn_event_sync(pass_client);
-
-        Ok(())
-    }
-
-    /// Locks right away, without waiting for Proton. Returns whether it was unlocked.
-    pub fn lock(&self) -> Result<bool> {
-        match &mut *self.write_status()? {
-            AuthStatus::LoggedIn(_, _, lock_status @ LockStatus::Unlocked) => {
-                *lock_status = LockStatus::Locked;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
-    }
-
-    /// Locks the session on Proton's side, unless it was unlocked again meanwhile
-    pub async fn lock_remote(&self) -> Result<()> {
-        let _transition_guard = self.status_transition_lock.lock().await;
-        let pass_client = match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, pass_client, LockStatus::Locked) => {
-                pass_client.as_ref().clone()
-            }
-            _ => return Ok(()),
-        };
-
-        pass_client.clear_cache().await;
-        pass_client
-            .force_lock_session()
-            .await
-            .map_err(request_error)
-    }
-
-    /// Unlocks with the PIN, which Proton verifies. Signs out if Proton ended the session,
-    /// which it does after too many incorrect PINs.
-    ///
-    /// The lock is recreated if its lock time is not `lock_ttl` anymore, e.g. after the
-    /// configuration changed.
-    pub async fn unlock(&self, pin: &str, lock_ttl: Duration) -> Result<()> {
-        let _transition_guard = self.status_transition_lock.lock().await;
-        let (context, pass_client) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, LockStatus::Locked) => {
-                (context.clone(), pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(_, _, LockStatus::Unlocked) => return Ok(()),
-            AuthStatus::LoggedIn(_, _, LockStatus::PinRequired) => return Err(Error::PinRequired),
-            _ => return Err(Error::NotLoggedIn),
-        };
-
-        // Proton isn't locked after a restart within the lock time for example, and it
-        // would not verify the PIN then
-        match pass_client
-            .get_session_lock_state()
-            .await
-            .map_err(request_error)?
-        {
-            SessionLockState::Locked => {}
-            SessionLockState::Unlocked { .. } => pass_client
-                .force_lock_session()
-                .await
-                .map_err(request_error)?,
-            SessionLockState::NoLock => {
-                log::warn!("The session has no lock anymore");
-                if let Err(err) = context.save_lock_ttl(None).await {
-                    log::warn!("{err:#}");
-                }
-                self.set_lock_status(LockStatus::PinRequired)?;
-                return Err(Error::PinRequired);
-            }
-        }
-
-        if let Err(err) = pass_client.unlock_session(pin).await {
-            return self.fail_unlock(context, err).await;
-        }
-
-        log::info!("Unlocked the session");
-
-        let lock_status = update_lock_ttl(&context, &pass_client, pin, lock_ttl).await;
-        self.set_lock_status(lock_status)?;
-        if lock_status == LockStatus::Unlocked {
-            spawn_event_sync(pass_client);
-        }
-
-        Ok(())
-    }
-
-    /// Updates the lock from Proton's, e.g. when Proton locked the session after its lock
-    /// time. While unlocked, checking also restarts the lock time on Proton's side.
-    ///
-    /// Returns the new lock status if it changed.
-    pub async fn check_lock(&self) -> Result<Option<LockStatus>> {
-        let (context, pass_client, checked_status) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, lock_status) => {
-                (context.clone(), pass_client.as_ref().clone(), *lock_status)
-            }
-            _ => return Ok(None),
-        };
-
-        let server_state = pass_client
-            .get_session_lock_state()
-            .await
-            .map_err(request_error)?;
-
-        let _transition_guard = self.status_transition_lock.lock().await;
-        match &*self.read_status()? {
-            AuthStatus::LoggedIn(current, _, lock_status)
-                if Arc::ptr_eq(current, &context) && *lock_status == checked_status => {}
-            // changed while waiting for Proton, so the check is outdated
-            _ => return Ok(None),
-        }
-
-        let lock_ttl = match server_state {
-            SessionLockState::NoLock => None,
-            SessionLockState::Unlocked {
-                unlocked_secs: Some(secs),
-            } => Some(secs),
-            _ => context.lock_ttl(),
-        };
-        if lock_ttl != context.lock_ttl()
-            && let Err(err) = context.save_lock_ttl(lock_ttl).await
-        {
-            log::warn!("{err:#}");
-        }
-
-        let lock_status = match (checked_status, server_state) {
-            (_, SessionLockState::NoLock) => LockStatus::PinRequired,
-            (LockStatus::PinRequired, _) => LockStatus::Locked,
-            (LockStatus::Unlocked, SessionLockState::Locked) => LockStatus::Locked,
-            (lock_status, _) => lock_status,
-        };
-        if lock_status == checked_status {
-            return Ok(None);
-        }
-
-        log::warn!("Proton reports the session lock as {server_state:?}, now {lock_status:?}");
-        self.set_lock_status(lock_status)?;
-
-        Ok(Some(lock_status))
-    }
-
-    async fn fail_unlock(&self, context: Arc<AuthContext>, err: anyhow::Error) -> Result<()> {
-        // Proton ends the session after too many incorrect PINs
-        if err.is_session_invalidated() || !context.has_session().await {
-            log::warn!("Proton ended the session while unlocking: {err:#}");
-            self.reset_locked(context, false).await?;
-
-            return Err(Error::TooManyPinAttempts);
-        }
-
-        if is_unreachable(&err) {
-            return Err(Error::ProtonUnreachable(err));
-        }
-
-        log::warn!("Could not unlock: {err:#}");
-        Err(Error::IncorrectPin)
     }
 
     async fn restore_locked(&self) -> Result<()> {
@@ -415,6 +183,13 @@ impl AuthState {
             }
         };
 
+        if let AuthStatus::LoggedIn(_, pass_client) = &status {
+            let pass_client = pass_client.as_ref().clone();
+            tauri::async_runtime::spawn(async move {
+                pass::bootstrap_event_sync(&pass_client).await;
+            });
+        }
+
         self.set_status(status)
     }
 
@@ -423,15 +198,7 @@ impl AuthState {
 
         match context.saved_session().await? {
             SavedSession::None => Ok(AuthStatus::LoggedOut(context)),
-            SavedSession::Valid(pass_client) => {
-                // always starts locked, to need the PIN after a restart
-                let lock_status = match context.lock_ttl() {
-                    Some(_) => LockStatus::Locked,
-                    None => LockStatus::PinRequired,
-                };
-
-                Ok(AuthStatus::LoggedIn(context, pass_client, lock_status))
-            }
+            SavedSession::Valid(pass_client) => Ok(AuthStatus::LoggedIn(context, pass_client)),
             SavedSession::Incomplete => {
                 log::warn!("Removing the incomplete session");
                 context.discard(true).await;
@@ -498,79 +265,15 @@ impl AuthState {
             .map_err(|_| Error::TryLock("auth status".into()))
     }
 
-    fn write_status(&self) -> Result<RwLockWriteGuard<'_, AuthStatus>> {
-        log::trace!("Waiting auth status for write");
-        self.status
-            .write()
-            .map_err(|_| Error::TryLock("auth status".into()))
-    }
-
     fn set_status(&self, status: AuthStatus) -> Result<()> {
-        *self.write_status()? = status;
+        log::trace!("Waiting auth status for write");
+        let mut current = self
+            .status
+            .write()
+            .map_err(|_| Error::TryLock("auth status".into()))?;
+
+        *current = status;
 
         Ok(())
     }
-
-    fn set_lock_status(&self, lock_status: LockStatus) -> Result<()> {
-        if let AuthStatus::LoggedIn(_, _, current) = &mut *self.write_status()? {
-            *current = lock_status;
-        }
-
-        Ok(())
-    }
-}
-
-/// Recreates the lock if its lock time is not `lock_ttl` anymore. Returns the lock status
-/// to continue with.
-async fn update_lock_ttl(
-    context: &AuthContext,
-    pass_client: &QuarkPassClient,
-    pin: &str,
-    lock_ttl: Duration,
-) -> LockStatus {
-    let lock_ttl = lock_ttl_secs(lock_ttl);
-    if context.lock_ttl() == Some(lock_ttl) {
-        return LockStatus::Unlocked;
-    }
-
-    log::info!("Changing the lock time of the session to {lock_ttl}s");
-    if let Err(err) = pass_client.remove_session_lock(pin).await {
-        log::warn!("Could not remove the session lock to change its lock time: {err:#}");
-        return LockStatus::Unlocked;
-    }
-
-    if let Err(err) = pass_client.lock_session(pin, lock_ttl).await {
-        log::error!("Could not recreate the session lock, a new PIN is required: {err:#}");
-        if let Err(err) = context.save_lock_ttl(None).await {
-            log::warn!("{err:#}");
-        }
-
-        return LockStatus::PinRequired;
-    }
-
-    if let Err(err) = context.save_lock_ttl(Some(lock_ttl)).await {
-        log::warn!("{err:#}");
-    }
-
-    LockStatus::Unlocked
-}
-
-fn lock_ttl_secs(lock_ttl: Duration) -> u32 {
-    u32::try_from(lock_ttl.as_secs()).unwrap_or(u32::MAX)
-}
-
-fn request_error(err: anyhow::Error) -> Error {
-    if err.is_session_invalidated() {
-        Error::SessionEnded
-    } else if is_unreachable(&err) {
-        Error::ProtonUnreachable(err)
-    } else {
-        Error::Pass(err)
-    }
-}
-
-fn spawn_event_sync(pass_client: QuarkPassClient) {
-    tauri::async_runtime::spawn(async move {
-        pass::bootstrap_event_sync(&pass_client).await;
-    });
 }

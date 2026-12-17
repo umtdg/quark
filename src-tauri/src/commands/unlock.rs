@@ -1,34 +1,8 @@
-use tauri::{AppHandle, Emitter, Runtime, State};
-use zeroize::Zeroizing;
-
-use crate::app::QuarkAppExt;
-use crate::app::config::AppConfig;
-use crate::app::state::AuthState;
-use crate::error::{Error, Result};
-use crate::proton::lock::validate_pin;
+use crate::error::Result;
 
 #[tauri::command]
-pub async fn unlock<R: Runtime>(
-    app: AppHandle<R>,
-    config: State<'_, AppConfig>,
-    auth_state: State<'_, AuthState>,
-    pin: String,
-) -> Result<()> {
-    let pin = Zeroizing::new(pin);
-    validate_pin(&pin)?;
+pub async fn unlock() -> Result<()> {
+    log::warn!("Unlocking is not implemented yet");
 
-    let lock_timeout = config.get_lock().timeout();
-    let result = auth_state.unlock(&pin, lock_timeout).await;
-
-    match &result {
-        Ok(()) if auth_state.is_unlocked()? => app.refresh_items_in_background(),
-        Err(err @ (Error::TooManyPinAttempts | Error::SessionEnded)) => {
-            app.emit("signed-out", err.to_string())?;
-        }
-        _ => {}
-    }
-
-    app.emit("state-changed", None::<&str>)?;
-
-    result
+    Ok(())
 }

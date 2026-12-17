@@ -12,13 +12,13 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             log::debug!("Closing to system tray");
 
-            window.hide_window().expect("failed to hide main window");
+            window.hide().unwrap();
             api.prevent_close();
         }
         WindowEvent::Focused(false) if window.state::<AuthState>().is_logged_in().unwrap() => {
             log::debug!("Window lost focus, hiding");
 
-            window.hide_window().expect("failed to hide main window");
+            window.hide().unwrap();
         }
         _ => (),
     }

@@ -1,28 +1,22 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useRef } from "react";
 
-export default function useWindowFocus<T extends HTMLElement>(
-  onHide?: () => void,
-  onShow?: () => void,
-) {
+export default function useWindowFocus<T extends HTMLElement>(onHide?: () => void) {
   const ref = useRef<T>(null);
 
-  const onFocusChanged = useEffectEvent((focused: boolean) => {
-    if (focused) {
-      ref.current?.focus();
-      onShow?.();
-    } else {
-      onHide?.();
-    }
-  });
-
   useEffect(() => {
-    const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => onFocusChanged(payload));
+    const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) {
+        ref.current?.focus();
+      } else {
+        onHide?.();
+      }
+    });
 
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [onHide]);
 
   return ref;
 }

@@ -5,7 +5,7 @@ pub(crate) mod runtime;
 use std::path::Path;
 
 use crate::error::Result;
-pub use auth::{AccessState, AuthState, LockStatus};
+pub use auth::AuthState;
 pub use item::ItemState;
 pub use runtime::RuntimeState;
 

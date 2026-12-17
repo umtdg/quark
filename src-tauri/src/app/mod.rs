@@ -9,8 +9,8 @@ pub mod panel;
 use tauri::{App, Context, Emitter, Manager, RunEvent, Runtime, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use config::{AppConfig, LockMethod};
-use state::{AuthState, ItemState, LockStatus, RuntimeState};
+use config::AppConfig;
+use state::{AuthState, ItemState, RuntimeState};
 use tray::create_icon;
 
 use crate::error::{Error, Result};
@@ -18,16 +18,11 @@ use crate::error::{Error, Result};
 pub trait QuarkAppExt<R: Runtime> {
     fn get_main_window(&self) -> Result<WebviewWindow<R>>;
 
-    /// Stops the lock timer, and locks first if the window was hidden for the lock timeout
     fn show_window(&self) -> Result<()>;
 
-    /// Starts the lock timer. The window must only be hidden through here.
     fn hide_window(&self) -> Result<()>;
 
     fn lock(&self) -> Result<()>;
-
-    /// Updates the lock from Proton's, see [`AuthState::check_lock`]
-    fn check_lock_in_background(&self);
 
     fn logout(&self);
 
@@ -56,7 +51,6 @@ where
     fn show_window(&self) -> Result<()> {
         use tauri_nspanel::ManagerExt;
 
-        on_show_window(self)?;
         log::info!("Showing and focusing main window");
 
         let panel = self
@@ -70,7 +64,6 @@ where
 
     #[cfg(not(target_os = "macos"))]
     fn show_window(&self) -> Result<()> {
-        on_show_window(self)?;
         log::info!("Showing and focusing main window");
 
         let window = self.get_main_window()?;
@@ -95,9 +88,7 @@ where
 
         self.app_handle()
             .run_on_main_thread(move || panel.hide())
-            .map_err(|err| Error::Window(err.to_string()))?;
-
-        on_hide_window(self)
+            .map_err(|err| Error::Window(err.to_string()))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -106,61 +97,13 @@ where
 
         let window = self.get_main_window()?;
 
-        window
-            .hide()
-            .map_err(|err| Error::Window(err.to_string()))?;
-
-        on_hide_window(self)
+        window.hide().map_err(|err| Error::Window(err.to_string()))
     }
 
     fn lock(&self) -> Result<()> {
-        if !self.state::<AuthState>().lock()? {
-            return Ok(());
-        }
+        log::warn!("Locking is not implemented yet");
 
-        log::info!("Locked");
-
-        let app = self.app_handle().clone();
-        tauri::async_runtime::spawn(async move {
-            match app.state::<AuthState>().lock_remote().await {
-                Ok(()) => {}
-                Err(err @ Error::ProtonUnreachable(_)) => {
-                    log::warn!("Could not lock the session on Proton's side. {err}");
-                }
-                // e.g. Proton locked it already, after its lock time
-                Err(err) => log::debug!("Proton did not lock the session: {err}"),
-            }
-        });
-
-        let forgotten = forget_unlocked_data(self);
-        self.emit("state-changed", None::<&str>)?;
-
-        forgotten
-    }
-
-    fn check_lock_in_background(&self) {
-        let app = self.app_handle().clone();
-
-        tauri::async_runtime::spawn(async move {
-            let lock_status = match app.state::<AuthState>().check_lock().await {
-                Ok(Some(lock_status)) => lock_status,
-                Ok(None) => return,
-                Err(err) => {
-                    log::warn!("Could not check the session lock with Proton: {err}");
-                    return;
-                }
-            };
-
-            if lock_status != LockStatus::Unlocked
-                && let Err(err) = forget_unlocked_data(&app)
-            {
-                log::error!("Failed to forget the data of the unlocked session: {err}");
-            }
-
-            if let Err(err) = app.emit("state-changed", None::<&str>) {
-                log::error!("Failed to notify the window about the lock: {err}");
-            }
-        });
+        Ok(())
     }
 
     fn logout(&self) {
@@ -207,11 +150,7 @@ where
 
         async move {
             let pass_client = app.state::<AuthState>().pass_client()?;
-            app.state::<ItemState>()
-                .refresh(&pass_client)
-                .await
-                // Proton may have locked the session
-                .inspect_err(|_| app.check_lock_in_background())?;
+            app.state::<ItemState>().refresh(&pass_client).await?;
             app.emit("items-changed", None::<&str>)?;
 
             Ok(())
@@ -243,68 +182,12 @@ where
     }
 }
 
-/// Forgets the items, and clears the clipboard if it still holds a copied value
-fn forget_unlocked_data<R, M>(app: &M) -> Result<()>
-where
-    R: Runtime,
-    M: Manager<R> + Emitter<R>,
-{
-    app.state::<ItemState>().clear()?;
-
-    if app
-        .state::<RuntimeState>()
-        .cancel_clear_clipboard_handler()?
-    {
-        app.clear_clipboard()?;
-    }
-
-    Ok(())
-}
-
-fn on_show_window<R, M>(app: &M) -> Result<()>
-where
-    R: Runtime,
-    M: Manager<R> + Emitter<R>,
-{
-    if app.state::<RuntimeState>().stop_lock_timer()? {
-        log::info!("Locking, as the window was hidden for the lock timeout");
-        app.lock()?;
-    }
-
-    Ok(())
-}
-
-fn on_hide_window<R, M>(app: &M) -> Result<()>
-where
-    R: Runtime,
-    M: Manager<R> + Emitter<R>,
-{
-    if !app.state::<AuthState>().is_unlocked()? {
-        return Ok(());
-    }
-
-    let timeout = app.state::<AppConfig>().get_lock().timeout();
-    if app
-        .state::<RuntimeState>()
-        .start_lock_timer(app.app_handle(), timeout)?
-    {
-        // restarts Proton's lock time along with quark's
-        app.check_lock_in_background();
-    }
-
-    Ok(())
-}
-
 pub fn launch_app<R: Runtime>(
     app: App<R>,
     app_config: AppConfig,
     runtime_state: RuntimeState,
 ) -> Result<()> {
     log::info!("Launching application with config: {:?}", app_config);
-
-    if app_config.get_lock().method() == LockMethod::Biometric {
-        log::warn!("Biometric unlock is not supported yet, unlocking with the PIN instead");
-    }
 
     let _tray_icon = create_icon(app.handle())?;
 
@@ -318,9 +201,8 @@ pub fn launch_app<R: Runtime>(
     app.manage(app_config);
     app.manage(runtime_state);
 
-    // the restored session starts locked from what quark saved, which Proton may correct
     if matches!(app.state::<AuthState>().is_logged_in(), Ok(true)) {
-        app.check_lock_in_background();
+        app.refresh_items_in_background();
     }
 
     log::info!("Runing application");
