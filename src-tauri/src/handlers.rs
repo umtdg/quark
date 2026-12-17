@@ -61,7 +61,6 @@ where
         .state::<RuntimeState>()
         .start_lock_timer(app.app_handle(), timeout)?
     {
-        // restarts Proton's lock time along with quark's
         app.check_lock_in_background();
     }
 
