@@ -105,9 +105,7 @@ impl RuntimeState {
             deadline: SystemTime::now() + timeout,
             handle: tauri::async_runtime::spawn(async move {
                 sleep(timeout).await;
-                if let Err(err) = app.lock() {
-                    log::error!("Failed to lock: {err}");
-                }
+                app.lock().expect("failed to lock application");
             }),
         });
 

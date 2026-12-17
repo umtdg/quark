@@ -36,6 +36,11 @@ pub enum Error {
     #[error("Application is locked")]
     Locked,
 
+    #[error(
+        "Could not lock. Quit Quark from the tray and start it again, as it always starts locked"
+    )]
+    LockFailed,
+
     #[error("The PIN must be {} digits", crate::proton::lock::PIN_LENGTH)]
     InvalidPin,
 
