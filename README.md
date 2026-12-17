@@ -45,27 +45,6 @@ endorsed by Proton AG. Proton and Proton Pass are trademarks of Proton AG.
 | Identity    | full name         | email         | phone number  |
 | Wi-Fi       | network name      | password      |               |
 
-## Locking
-
-After signing in, Quark asks for a 6-digit PIN. The PIN is registered with
-Proton as the lock of Quark's session, the same way the Proton Pass apps do it,
-so Proton verifies it and refuses to serve items while the session is locked.
-
-Quark locks:
-
-- when it starts
-- after the window has been hidden for the configured timeout (30 minutes by
-  default)
-- with the `lock` shortcut, the tray's **Lock** item, or `quark lock`
-
-Locking forgets the loaded items and clears the clipboard if it still holds a
-copied value. Unlocking needs a connection to Proton.
-
-Proton ends the session after too many incorrect PINs (currently 3), which signs
-Quark out. If you forget the PIN, sign out from the lock screen, the tray, or
-with `quark logout`, then sign in again and create a new PIN. Signing out doesn't affect your Proton
-account or your other Proton apps.
-
 ## Configuration
 
 Location of the configuration file is platform specific. Check the below list
