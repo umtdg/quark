@@ -40,7 +40,9 @@ pub(super) async fn copy_item<R: Runtime>(
             let item = fetch_item(&pass_client, &item_ref.share_id, &item_ref.id)
                 .await
                 // Proton may have locked the session
-                .inspect_err(|_| app.check_lock_in_background())?
+                .inspect_err(|_| {
+                    tauri::async_runtime::spawn(app.check_lock());
+                })?
                 .ok_or(Error::ItemNotFound)?;
 
             (item.get_copy_value(field)?, Some(pass_client))

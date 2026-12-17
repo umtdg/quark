@@ -21,7 +21,9 @@ pub async fn unlock<R: Runtime>(
     let result = auth_state.unlock(&pin, lock_timeout).await;
 
     match &result {
-        Ok(()) if auth_state.is_unlocked()? => app.refresh_items_in_background(),
+        Ok(()) if auth_state.is_unlocked()? => {
+            tauri::async_runtime::spawn(app.refresh_items());
+        }
         Err(err @ (Error::TooManyPinAttempts | Error::SessionEnded)) => {
             app.emit("signed-out", err.to_string())?;
         }

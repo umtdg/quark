@@ -20,7 +20,7 @@ pub async fn create_pin<R: Runtime>(
     let lock_timeout = config.get_lock().timeout();
     let result = auth_state.create_pin(&pin, lock_timeout).await;
     if result.is_ok() {
-        app.refresh_items_in_background();
+        tauri::async_runtime::spawn(app.refresh_items());
     }
 
     app.emit("state-changed", None::<&str>)?;

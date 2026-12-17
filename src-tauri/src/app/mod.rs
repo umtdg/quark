@@ -25,15 +25,15 @@ pub trait QuarkAppExt<R: Runtime> {
 
     fn lock(&self) -> Result<()>;
 
-    fn check_lock_in_background(&self);
+    fn check_lock(&self) -> impl Future<Output = ()> + Send + 'static;
 
     fn logout(&self);
 
     fn remove_ended_session(&self);
 
-    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send;
+    fn try_refresh_items(&self) -> impl Future<Output = Result<()>> + Send + 'static;
 
-    fn refresh_items_in_background(&self);
+    fn refresh_items(&self) -> impl Future<Output = ()> + Send + 'static;
 
     fn clear_clipboard(&self) -> Result<()>;
 }
@@ -120,26 +120,25 @@ where
 
         let app = self.app_handle().clone();
         tauri::async_runtime::spawn(async move {
-            match app.state::<AuthState>().lock_remote().await {
+            match app.state::<AuthState>().lock_proton().await {
                 Ok(()) => {}
                 Err(err @ Error::ProtonUnreachable(_)) => {
                     log::warn!("Could not lock the session on Proton's side. {err}");
                 }
-                // e.g. Proton locked it already, after its lock time
                 Err(err) => log::debug!("Proton did not lock the session: {err}"),
             }
         });
 
-        let forgotten = forget_unlocked_data(self);
+        let cleared = clear_unlocked_data(self);
         self.emit("state-changed", None::<&str>)?;
 
-        forgotten
+        cleared
     }
 
-    fn check_lock_in_background(&self) {
+    fn check_lock(&self) -> impl Future<Output = ()> + Send + 'static {
         let app = self.app_handle().clone();
 
-        tauri::async_runtime::spawn(async move {
+        async move {
             let lock_status = match app.state::<AuthState>().check_lock().await {
                 Ok(Some(lock_status)) => lock_status,
                 Ok(None) => return,
@@ -150,15 +149,15 @@ where
             };
 
             if lock_status != LockStatus::Unlocked
-                && let Err(err) = forget_unlocked_data(&app)
+                && let Err(err) = clear_unlocked_data(&app)
             {
-                log::error!("Failed to forget the data of the unlocked session: {err}");
+                log::error!("Failed to clear the data of the unlocked session: {err}");
             }
 
             if let Err(err) = app.emit("state-changed", None::<&str>) {
                 log::error!("Failed to notify the window about the lock: {err}");
             }
-        });
+        }
     }
 
     fn logout(&self) {
@@ -199,7 +198,7 @@ where
         });
     }
 
-    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send {
+    fn try_refresh_items(&self) -> impl Future<Output = Result<()>> + Send + 'static {
         // owned by the future, so that the future doesn't borrow `self`
         let app = self.app_handle().clone();
 
@@ -209,18 +208,21 @@ where
                 .refresh(&pass_client)
                 .await
                 // Proton may have locked the session
-                .inspect_err(|_| app.check_lock_in_background())?;
+                .inspect_err(|_| {
+                    tauri::async_runtime::spawn(app.check_lock());
+                })?;
+
             app.emit("items-changed", None::<&str>)?;
 
             Ok(())
         }
     }
 
-    fn refresh_items_in_background(&self) {
+    fn refresh_items(&self) -> impl Future<Output = ()> + Send + 'static {
         let app = self.app_handle().clone();
 
-        tauri::async_runtime::spawn(async move {
-            let Err(err) = app.refresh_items().await else {
+        async move {
+            let Err(err) = app.try_refresh_items().await else {
                 return;
             };
 
@@ -228,7 +230,7 @@ where
             if let Err(err) = app.emit("items-refresh-failed", err.to_string()) {
                 log::error!("Failed to notify the window about the failed refresh: {err}");
             }
-        });
+        }
     }
 
     fn clear_clipboard(&self) -> Result<()> {
@@ -241,8 +243,8 @@ where
     }
 }
 
-/// Forgets the items, and clears the clipboard if it still holds a copied value
-fn forget_unlocked_data<R, M>(app: &M) -> Result<()>
+/// Clear the items and the clipboard if it still holds a copied value
+fn clear_unlocked_data<R, M>(app: &M) -> Result<()>
 where
     R: Runtime,
     M: Manager<R> + Emitter<R>,
@@ -284,7 +286,7 @@ pub fn launch_app<R: Runtime>(
 
     // the restored session starts locked from what quark saved, which Proton may correct
     if matches!(app.state::<AuthState>().is_logged_in(), Ok(true)) {
-        app.check_lock_in_background();
+        tauri::async_runtime::spawn(app.check_lock());
     }
 
     log::info!("Runing application");

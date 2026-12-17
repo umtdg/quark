@@ -61,7 +61,7 @@ where
         .state::<RuntimeState>()
         .start_lock_timer(app.app_handle(), timeout)?
     {
-        app.check_lock_in_background();
+        tauri::async_runtime::spawn(app.check_lock());
     }
 
     Ok(())

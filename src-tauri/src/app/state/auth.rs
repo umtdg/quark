@@ -244,7 +244,7 @@ impl AuthState {
         }
 
         log::info!("Created the session lock");
-        if let Err(err) = context.save_lock_ttl(Some(lock_ttl)).await {
+        if let Err(err) = context.save_lock_timeout(Some(lock_ttl)).await {
             log::warn!("{err:#}");
         }
 
@@ -266,7 +266,7 @@ impl AuthState {
     }
 
     /// Locks the session on Proton's side, unless it was unlocked again meanwhile
-    pub async fn lock_remote(&self) -> Result<()> {
+    pub async fn lock_proton(&self) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let pass_client = match &*self.read_status()? {
             AuthStatus::LoggedIn(_, pass_client, LockStatus::Locked) => {
@@ -312,7 +312,7 @@ impl AuthState {
                 .map_err(request_error)?,
             SessionLockState::NoLock => {
                 log::warn!("The session has no lock anymore");
-                if let Err(err) = context.save_lock_ttl(None).await {
+                if let Err(err) = context.save_lock_timeout(None).await {
                     log::warn!("{err:#}");
                 }
                 self.set_lock_status(LockStatus::PinRequired)?;
@@ -365,10 +365,10 @@ impl AuthState {
             SessionLockState::Unlocked {
                 unlocked_secs: Some(secs),
             } => Some(secs),
-            _ => context.lock_ttl(),
+            _ => context.lock_timeout(),
         };
-        if lock_ttl != context.lock_ttl()
-            && let Err(err) = context.save_lock_ttl(lock_ttl).await
+        if lock_ttl != context.lock_timeout()
+            && let Err(err) = context.save_lock_timeout(lock_ttl).await
         {
             log::warn!("{err:#}");
         }
@@ -383,7 +383,7 @@ impl AuthState {
             return Ok(None);
         }
 
-        log::warn!("Proton reports the session lock as {server_state:?}, now {lock_status:?}");
+        log::warn!("Proton reports the session lock as {server_state:?}, we have {lock_status:?}");
         self.set_lock_status(lock_status)?;
 
         Ok(Some(lock_status))
@@ -425,7 +425,7 @@ impl AuthState {
             SavedSession::None => Ok(AuthStatus::LoggedOut(context)),
             SavedSession::Valid(pass_client) => {
                 // always starts locked, to need the PIN after a restart
-                let lock_status = match context.lock_ttl() {
+                let lock_status = match context.lock_timeout() {
                     Some(_) => LockStatus::Locked,
                     None => LockStatus::PinRequired,
                 };
@@ -529,7 +529,7 @@ async fn update_lock_ttl(
     lock_ttl: Duration,
 ) -> LockStatus {
     let lock_ttl = lock_ttl_secs(lock_ttl);
-    if context.lock_ttl() == Some(lock_ttl) {
+    if context.lock_timeout() == Some(lock_ttl) {
         return LockStatus::Unlocked;
     }
 
@@ -541,14 +541,14 @@ async fn update_lock_ttl(
 
     if let Err(err) = pass_client.lock_session(pin, lock_ttl).await {
         log::error!("Could not recreate the session lock, a new PIN is required: {err:#}");
-        if let Err(err) = context.save_lock_ttl(None).await {
+        if let Err(err) = context.save_lock_timeout(None).await {
             log::warn!("{err:#}");
         }
 
         return LockStatus::PinRequired;
     }
 
-    if let Err(err) = context.save_lock_ttl(Some(lock_ttl)).await {
+    if let Err(err) = context.save_lock_timeout(Some(lock_ttl)).await {
         log::warn!("{err:#}");
     }
 
