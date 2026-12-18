@@ -218,8 +218,8 @@ impl AuthState {
     }
 
     /// Registers `pin` with Proton as the session's lock, which locks the session after
-    /// `lock_ttl` without requests
-    pub async fn create_pin(&self, pin: &str, lock_ttl: Duration) -> Result<()> {
+    /// `lock_timeout` without requests
+    pub async fn create_pin(&self, pin: &str, lock_timeout: Duration) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let (context, pass_client) = match &*self.read_status()? {
             AuthStatus::LoggedIn(context, pass_client, LockStatus::PinRequired) => {
@@ -229,8 +229,8 @@ impl AuthState {
             _ => return Err(Error::NotLoggedIn),
         };
 
-        let lock_ttl = lock_ttl_secs(lock_ttl);
-        if let Err(err) = pass_client.lock_session(pin, lock_ttl).await {
+        let lock_timeout = lock_timeout_secs(lock_timeout);
+        if let Err(err) = pass_client.lock_session(pin, lock_timeout).await {
             // e.g. a lock that was created, but not saved before quark quit
             if let Ok(server_state) = pass_client.get_session_lock_state().await
                 && server_state.has_lock()
@@ -244,7 +244,7 @@ impl AuthState {
         }
 
         log::info!("Created the session lock");
-        if let Err(err) = context.save_lock_timeout(Some(lock_ttl)).await {
+        if let Err(err) = context.save_lock_timeout(Some(lock_timeout)).await {
             log::warn!("{err:#}");
         }
 
@@ -285,9 +285,9 @@ impl AuthState {
     /// Unlocks with the PIN, which Proton verifies. Signs out if Proton ended the session,
     /// which it does after too many incorrect PINs.
     ///
-    /// The lock is recreated if its lock time is not `lock_ttl` anymore, e.g. after the
+    /// The lock is recreated if its lock time is not `lock_timeout` anymore, e.g. after the
     /// configuration changed.
-    pub async fn unlock(&self, pin: &str, lock_ttl: Duration) -> Result<()> {
+    pub async fn unlock(&self, pin: &str, lock_timeout: Duration) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let (context, pass_client) = match &*self.read_status()? {
             AuthStatus::LoggedIn(context, pass_client, LockStatus::Locked) => {
@@ -326,7 +326,7 @@ impl AuthState {
 
         log::info!("Unlocked the session");
 
-        let lock_status = update_lock_ttl(&context, &pass_client, pin, lock_ttl).await;
+        let lock_status = update_lock_timeout(&context, &pass_client, pin, lock_timeout).await;
         self.set_lock_status(lock_status)?;
         if lock_status == LockStatus::Unlocked {
             spawn_event_sync(pass_client);
@@ -360,15 +360,15 @@ impl AuthState {
             _ => return Ok(None),
         }
 
-        let lock_ttl = match server_state {
+        let lock_timeout = match server_state {
             SessionLockState::NoLock => None,
             SessionLockState::Unlocked {
                 unlocked_secs: Some(secs),
             } => Some(secs),
             _ => context.lock_timeout(),
         };
-        if lock_ttl != context.lock_timeout()
-            && let Err(err) = context.save_lock_timeout(lock_ttl).await
+        if lock_timeout != context.lock_timeout()
+            && let Err(err) = context.save_lock_timeout(lock_timeout).await
         {
             log::warn!("{err:#}");
         }
@@ -520,26 +520,26 @@ impl AuthState {
     }
 }
 
-/// Recreates the lock if its lock time is not `lock_ttl` anymore. Returns the lock status
+/// Recreates the lock if its lock time is not `lock_timeout` anymore. Returns the lock status
 /// to continue with.
-async fn update_lock_ttl(
+async fn update_lock_timeout(
     context: &AuthContext,
     pass_client: &QuarkPassClient,
     pin: &str,
-    lock_ttl: Duration,
+    lock_timeout: Duration,
 ) -> LockStatus {
-    let lock_ttl = lock_ttl_secs(lock_ttl);
-    if context.lock_timeout() == Some(lock_ttl) {
+    let lock_timeout = lock_timeout_secs(lock_timeout);
+    if context.lock_timeout() == Some(lock_timeout) {
         return LockStatus::Unlocked;
     }
 
-    log::info!("Changing the lock time of the session to {lock_ttl}s");
+    log::info!("Changing the lock time of the session to {lock_timeout}s");
     if let Err(err) = pass_client.remove_session_lock(pin).await {
         log::warn!("Could not remove the session lock to change its lock time: {err:#}");
         return LockStatus::Unlocked;
     }
 
-    if let Err(err) = pass_client.lock_session(pin, lock_ttl).await {
+    if let Err(err) = pass_client.lock_session(pin, lock_timeout).await {
         log::error!("Could not recreate the session lock, a new PIN is required: {err:#}");
         if let Err(err) = context.save_lock_timeout(None).await {
             log::warn!("{err:#}");
@@ -548,15 +548,15 @@ async fn update_lock_ttl(
         return LockStatus::PinRequired;
     }
 
-    if let Err(err) = context.save_lock_timeout(Some(lock_ttl)).await {
+    if let Err(err) = context.save_lock_timeout(Some(lock_timeout)).await {
         log::warn!("{err:#}");
     }
 
     LockStatus::Unlocked
 }
 
-fn lock_ttl_secs(lock_ttl: Duration) -> u32 {
-    u32::try_from(lock_ttl.as_secs()).unwrap_or(u32::MAX)
+fn lock_timeout_secs(lock_timeout: Duration) -> u32 {
+    u32::try_from(lock_timeout.as_secs()).unwrap_or(u32::MAX)
 }
 
 fn request_error(err: anyhow::Error) -> Error {

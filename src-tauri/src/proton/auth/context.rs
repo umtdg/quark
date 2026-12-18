@@ -228,10 +228,10 @@ impl AuthContext {
         self.store.read().get_session_lock_after_seconds()
     }
 
-    pub async fn save_lock_timeout(&self, lock_ttl: Option<u32>) -> Result<()> {
+    pub async fn save_lock_timeout(&self, lock_timeout: Option<u32>) -> Result<()> {
         let snapshot = {
             let mut store_guard = self.store.write();
-            store_guard.set_session_lock_after_seconds(lock_ttl);
+            store_guard.set_session_lock_after_seconds(lock_timeout);
             store_guard.clone()
         };
 
