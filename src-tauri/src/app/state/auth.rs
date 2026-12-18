@@ -20,7 +20,6 @@ use crate::proton::error::is_unreachable;
 use crate::proton::features::SessionInvalidatedCallback;
 use crate::proton::storage::{prepare_session_dir, remove_local_data};
 
-/// What the window shows
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessState {
@@ -30,20 +29,37 @@ pub enum AccessState {
     Unlocked,
 }
 
+impl From<LockStatus> for AccessState {
+    fn from(value: LockStatus) -> Self {
+        match value {
+            LockStatus::PinRequired => AccessState::PinRequired,
+            LockStatus::Locked => AccessState::Locked,
+            LockStatus::Unlocked => AccessState::Unlocked,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LockStatus {
-    /// The session has no lock yet, so the user needs to create a PIN
     PinRequired,
     Locked,
     Unlocked,
 }
 
 enum AuthStatus {
-    /// The local storage could not be opened, e.g. because the keyring is locked
     Unavailable,
-    LoggedOut(Arc<AuthContext>),
-    LoggingIn(Arc<AuthContext>, AbortHandle),
-    LoggedIn(Arc<AuthContext>, Box<QuarkPassClient>, LockStatus),
+    LoggedOut {
+        context: Arc<AuthContext>,
+    },
+    LoggingIn {
+        context: Arc<AuthContext>,
+        abort_handle: AbortHandle,
+    },
+    LoggedIn {
+        context: Arc<AuthContext>,
+        pass_client: Box<QuarkPassClient>,
+        lock_status: LockStatus,
+    },
 }
 
 pub struct AuthState {
@@ -76,14 +92,12 @@ impl AuthState {
     }
 
     pub fn is_logged_in(&self) -> Result<bool> {
-        Ok(matches!(*self.read_status()?, AuthStatus::LoggedIn(..)))
+        Ok(matches!(*self.read_status()?, AuthStatus::LoggedIn { .. }))
     }
 
     pub fn access_state(&self) -> Result<AccessState> {
         Ok(match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, _, LockStatus::PinRequired) => AccessState::PinRequired,
-            AuthStatus::LoggedIn(_, _, LockStatus::Locked) => AccessState::Locked,
-            AuthStatus::LoggedIn(_, _, LockStatus::Unlocked) => AccessState::Unlocked,
+            AuthStatus::LoggedIn { lock_status, .. } => (*lock_status).into(),
             _ => AccessState::LoggedOut,
         })
     }
@@ -95,10 +109,12 @@ impl AuthState {
     /// The client to access the items with, only while unlocked
     pub fn pass_client(&self) -> Result<QuarkPassClient> {
         match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, pass_client, LockStatus::Unlocked) => {
-                Ok(pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(..) => Err(Error::Locked),
+            AuthStatus::LoggedIn {
+                pass_client,
+                lock_status: LockStatus::Unlocked,
+                ..
+            } => Ok(pass_client.as_ref().clone()),
+            AuthStatus::LoggedIn { .. } => Err(Error::Locked),
             _ => Err(Error::NotLoggedIn),
         }
     }
@@ -116,15 +132,18 @@ impl AuthState {
             }
 
             let context = match &*self.read_status()? {
-                AuthStatus::LoggedOut(context) => context.clone(),
-                AuthStatus::LoggedIn(..) => return Ok(()),
-                AuthStatus::LoggingIn(..) => return Err(Error::LoginInProgress),
+                AuthStatus::LoggedOut { context } => context.clone(),
+                AuthStatus::LoggedIn { .. } => return Ok(()),
+                AuthStatus::LoggingIn { .. } => return Err(Error::LoginInProgress),
                 AuthStatus::Unavailable => return Err(Error::NotLoggedIn),
             };
 
             self.extra_password.reset()?;
             let task = tokio::spawn(context.clone().login());
-            self.set_status(AuthStatus::LoggingIn(context.clone(), task.abort_handle()))?;
+            self.set_status(AuthStatus::LoggingIn {
+                context: context.clone(),
+                abort_handle: task.abort_handle(),
+            })?;
 
             (context, task)
         };
@@ -135,11 +154,11 @@ impl AuthState {
         let err = match result {
             Ok(Ok(pass_client)) => {
                 log::info!("Logged in");
-                self.set_status(AuthStatus::LoggedIn(
+                self.set_status(AuthStatus::LoggedIn {
                     context,
-                    Box::new(pass_client),
-                    LockStatus::PinRequired,
-                ))?;
+                    pass_client: Box::new(pass_client),
+                    lock_status: LockStatus::PinRequired,
+                })?;
                 return Ok(());
             }
             Ok(Err(err)) => Error::Pass(err),
@@ -156,7 +175,7 @@ impl AuthState {
     }
 
     pub fn cancel_login(&self) -> Result<()> {
-        if let AuthStatus::LoggingIn(_, abort_handle) = &*self.read_status()? {
+        if let AuthStatus::LoggingIn { abort_handle, .. } = &*self.read_status()? {
             log::info!("Cancelling the login");
             abort_handle.abort();
         }
@@ -175,9 +194,9 @@ impl AuthState {
         }
 
         let context = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, ..) => context.clone(),
-            AuthStatus::LoggingIn(..) => return Err(Error::LoginInProgress),
-            AuthStatus::LoggedOut(_) | AuthStatus::Unavailable => {
+            AuthStatus::LoggedIn { context, .. } => context.clone(),
+            AuthStatus::LoggingIn { .. } => return Err(Error::LoginInProgress),
+            AuthStatus::LoggedOut { .. } | AuthStatus::Unavailable => {
                 log::info!("Already logged out");
                 return Ok(());
             }
@@ -190,7 +209,7 @@ impl AuthState {
     pub async fn remove_ended_session(&self) -> Result<bool> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let context = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, ..) => context.clone(),
+            AuthStatus::LoggedIn { context, .. } => context.clone(),
             _ => return Ok(false),
         };
 
@@ -206,9 +225,9 @@ impl AuthState {
 
     pub async fn flush(&self) -> Result<()> {
         let context = match &*self.read_status()? {
-            AuthStatus::LoggedOut(context)
-            | AuthStatus::LoggingIn(context, _)
-            | AuthStatus::LoggedIn(context, ..) => context.clone(),
+            AuthStatus::LoggedOut { context }
+            | AuthStatus::LoggingIn { context, .. }
+            | AuthStatus::LoggedIn { context, .. } => context.clone(),
             AuthStatus::Unavailable => return Ok(()),
         };
 
@@ -222,10 +241,12 @@ impl AuthState {
     pub async fn create_pin(&self, pin: &str, lock_timeout: Duration) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let (context, pass_client) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, LockStatus::PinRequired) => {
-                (context.clone(), pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(..) => return Err(Error::PinAlreadyCreated),
+            AuthStatus::LoggedIn {
+                context,
+                pass_client,
+                lock_status: LockStatus::PinRequired,
+            } => (context.clone(), pass_client.as_ref().clone()),
+            AuthStatus::LoggedIn { .. } => return Err(Error::PinAlreadyCreated),
             _ => return Err(Error::NotLoggedIn),
         };
 
@@ -257,7 +278,10 @@ impl AuthState {
     /// Locks right away, without waiting for Proton. Returns whether it was unlocked.
     pub fn lock(&self) -> Result<bool> {
         match &mut *self.write_status()? {
-            AuthStatus::LoggedIn(_, _, lock_status @ LockStatus::Unlocked) => {
+            AuthStatus::LoggedIn {
+                lock_status: lock_status @ LockStatus::Unlocked,
+                ..
+            } => {
                 *lock_status = LockStatus::Locked;
                 Ok(true)
             }
@@ -269,9 +293,11 @@ impl AuthState {
     pub async fn lock_proton(&self) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let pass_client = match &*self.read_status()? {
-            AuthStatus::LoggedIn(_, pass_client, LockStatus::Locked) => {
-                pass_client.as_ref().clone()
-            }
+            AuthStatus::LoggedIn {
+                pass_client,
+                lock_status: LockStatus::Locked,
+                ..
+            } => pass_client.as_ref().clone(),
             _ => return Ok(()),
         };
 
@@ -290,11 +316,15 @@ impl AuthState {
     pub async fn unlock(&self, pin: &str, lock_timeout: Duration) -> Result<()> {
         let _transition_guard = self.status_transition_lock.lock().await;
         let (context, pass_client) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, LockStatus::Locked) => {
-                (context.clone(), pass_client.as_ref().clone())
-            }
-            AuthStatus::LoggedIn(_, _, LockStatus::Unlocked) => return Ok(()),
-            AuthStatus::LoggedIn(_, _, LockStatus::PinRequired) => return Err(Error::PinRequired),
+            AuthStatus::LoggedIn {
+                context,
+                pass_client,
+                lock_status,
+            } => match lock_status {
+                LockStatus::Locked => (context.clone(), pass_client.as_ref().clone()),
+                LockStatus::Unlocked => return Ok(()),
+                LockStatus::PinRequired => return Err(Error::PinRequired),
+            },
             _ => return Err(Error::NotLoggedIn),
         };
 
@@ -341,9 +371,11 @@ impl AuthState {
     /// Returns the new lock status if it changed.
     pub async fn check_lock(&self) -> Result<Option<LockStatus>> {
         let (context, pass_client, checked_status) = match &*self.read_status()? {
-            AuthStatus::LoggedIn(context, pass_client, lock_status) => {
-                (context.clone(), pass_client.as_ref().clone(), *lock_status)
-            }
+            AuthStatus::LoggedIn {
+                context,
+                pass_client,
+                lock_status,
+            } => (context.clone(), pass_client.as_ref().clone(), *lock_status),
             _ => return Ok(None),
         };
 
@@ -354,8 +386,11 @@ impl AuthState {
 
         let _transition_guard = self.status_transition_lock.lock().await;
         match &*self.read_status()? {
-            AuthStatus::LoggedIn(current, _, lock_status)
-                if Arc::ptr_eq(current, &context) && *lock_status == checked_status => {}
+            AuthStatus::LoggedIn {
+                context: current,
+                lock_status,
+                ..
+            } if Arc::ptr_eq(current, &context) && *lock_status == checked_status => {}
             // changed while waiting for Proton, so the check is outdated
             _ => return Ok(None),
         }
@@ -422,7 +457,7 @@ impl AuthState {
         let context = self.open_context().await?;
 
         match context.saved_session().await? {
-            SavedSession::None => Ok(AuthStatus::LoggedOut(context)),
+            SavedSession::None => Ok(AuthStatus::LoggedOut { context }),
             SavedSession::Valid(pass_client) => {
                 // always starts locked, to need the PIN after a restart
                 let lock_status = match context.lock_timeout() {
@@ -430,19 +465,27 @@ impl AuthState {
                     None => LockStatus::PinRequired,
                 };
 
-                Ok(AuthStatus::LoggedIn(context, pass_client, lock_status))
+                Ok(AuthStatus::LoggedIn {
+                    context,
+                    pass_client,
+                    lock_status,
+                })
             }
             SavedSession::Incomplete => {
                 log::warn!("Removing the incomplete session");
                 context.discard(true).await;
 
-                Ok(AuthStatus::LoggedOut(self.open_context().await?))
+                Ok(AuthStatus::LoggedOut {
+                    context: self.open_context().await?,
+                })
             }
             SavedSession::Ended => {
                 log::warn!("Removing the local data of the ended session");
                 context.discard(false).await;
 
-                Ok(AuthStatus::LoggedOut(self.open_context().await?))
+                Ok(AuthStatus::LoggedOut {
+                    context: self.open_context().await?,
+                })
             }
         }
     }
@@ -511,9 +554,9 @@ impl AuthState {
         Ok(())
     }
 
-    fn set_lock_status(&self, lock_status: LockStatus) -> Result<()> {
-        if let AuthStatus::LoggedIn(_, _, current) = &mut *self.write_status()? {
-            *current = lock_status;
+    fn set_lock_status(&self, new_status: LockStatus) -> Result<()> {
+        if let AuthStatus::LoggedIn { lock_status, .. } = &mut *self.write_status()? {
+            *lock_status = new_status;
         }
 
         Ok(())
