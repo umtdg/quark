@@ -16,8 +16,8 @@ use crate::proton::auth::{
     app_event_handler::AppEventHandler,
     context::{AuthContext, SavedSession},
 };
+use crate::proton::error::is_unreachable;
 use crate::proton::features::SessionInvalidatedCallback;
-use crate::proton::lock::is_unreachable;
 use crate::proton::storage::{prepare_session_dir, remove_local_data};
 
 /// What the window shows
