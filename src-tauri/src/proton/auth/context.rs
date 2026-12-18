@@ -105,14 +105,16 @@ impl AuthContext {
     }
 
     pub async fn saved_session(&self) -> Result<SavedSession> {
-        let Some(session) = self.client.get_session(()).await else {
-            // removing the session from the store leaves the session file
-            if self.session_dir.join(SESSION_FILE_NAME).is_file() {
-                log::warn!("The saved session has ended");
-                return Ok(SavedSession::Ended);
-            }
+        let session = match self.client.get_session(()).await {
+            Some(session) => session,
+            None => {
+                if self.session_dir.join(SESSION_FILE_NAME).is_file() {
+                    log::warn!("The saved session has ended");
+                    return Ok(SavedSession::Ended);
+                }
 
-            return Ok(SavedSession::None);
+                return Ok(SavedSession::None);
+            }
         };
 
         if !session.is_authenticated().await {

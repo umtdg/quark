@@ -24,12 +24,15 @@ pub(super) async fn copy_item<R: Runtime>(
     item_ref: ItemRef,
     field: CopyField,
 ) -> Result<bool> {
-    let Some(item_ref) = app.state::<ItemState>().get(&item_ref.composite_key())? else {
-        log::debug!(
-            "No item matching composite key {:?}. Item may have been deleted since the last refresh",
-            item_ref.composite_key()
-        );
-        return Err(Error::ItemNotFound);
+    let item_ref = match app.state::<ItemState>().get(&item_ref.composite_key())? {
+        Some(item_ref) => item_ref,
+        None => {
+            log::debug!(
+                "No item matching composite key {:?}. Item may have been deleted since the last refresh",
+                item_ref.composite_key()
+            );
+            return Err(Error::ItemNotFound);
+        }
     };
 
     let (value, pass_client) = match item_ref.data.field_source(field) {
@@ -39,7 +42,6 @@ pub(super) async fn copy_item<R: Runtime>(
             let pass_client = app.state::<AuthState>().pass_client()?;
             let item = fetch_item(&pass_client, &item_ref.share_id, &item_ref.id)
                 .await
-                // Proton may have locked the session
                 .inspect_err(|_| {
                     tauri::async_runtime::spawn(app.check_lock());
                 })?
@@ -55,8 +57,9 @@ pub(super) async fn copy_item<R: Runtime>(
         });
     }
 
-    let Some(value) = value.filter(|value| !value.is_empty()) else {
-        return Ok(false);
+    let value = match value.filter(|value| !value.is_empty()) {
+        Some(value) => value,
+        None => return Ok(false),
     };
 
     app.clipboard().write_secret(value.as_str())?;

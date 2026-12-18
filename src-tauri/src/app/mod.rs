@@ -222,8 +222,9 @@ where
         let app = self.app_handle().clone();
 
         async move {
-            let Err(err) = app.try_refresh_items().await else {
-                return;
+            let err = match app.try_refresh_items().await {
+                Ok(()) => return,
+                Err(err) => err,
             };
 
             log::error!("Failed to load the items: {err}");

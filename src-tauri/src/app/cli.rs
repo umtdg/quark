@@ -6,7 +6,7 @@ use tauri::{App, AppHandle, Context, Runtime};
 
 use crate::app::config::AppConfig;
 use crate::app::state::RuntimeState;
-use crate::app::{launch_app, QuarkAppContextExt, QuarkAppExt};
+use crate::app::{QuarkAppContextExt, QuarkAppExt, launch_app};
 
 #[derive(Parser)]
 pub struct Cli {

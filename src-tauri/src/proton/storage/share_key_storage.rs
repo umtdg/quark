@@ -53,8 +53,9 @@ impl DatabaseShareKeyStorage {
 impl ShareKeyStorage for DatabaseShareKeyStorage {
     async fn get_share_keys(&self, share_id: &ShareId) -> Result<Option<Vec<DecryptedShareKey>>> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            return Ok(None);
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => return Ok(None),
         };
 
         let models = ShareKeyModel::get_by_share_id(&self.db, &user_id, share_id.value()).await?;
@@ -77,9 +78,12 @@ impl ShareKeyStorage for DatabaseShareKeyStorage {
         share_keys: Vec<DecryptedShareKey>,
     ) -> Result<()> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            log::warn!("No user_id set, skipping share key storage");
-            return Ok(());
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => {
+                log::warn!("No user_id set, skipping share key storage");
+                return Ok(());
+            }
         };
 
         for key in share_keys {

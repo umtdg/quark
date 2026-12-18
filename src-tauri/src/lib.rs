@@ -7,8 +7,8 @@ pub mod constants;
 pub mod error;
 pub mod handlers;
 pub mod item;
-pub mod serde;
 pub mod proton;
+pub mod serde;
 
 use clap::Parser;
 use log::LevelFilter;

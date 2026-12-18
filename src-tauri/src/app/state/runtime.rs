@@ -115,8 +115,9 @@ impl RuntimeState {
     /// Returns whether the lock timeout passed, even if the timer didn't fire yet because the
     /// system slept
     pub fn stop_lock_timer(&self) -> Result<bool> {
-        let Some(lock_timer) = self.lock_timer()?.take() else {
-            return Ok(false);
+        let lock_timer = match self.lock_timer()?.take() {
+            Some(lock_timer) => lock_timer,
+            None => return Ok(false),
         };
 
         lock_timer.handle.abort();

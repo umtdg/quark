@@ -53,8 +53,9 @@ impl DatabaseCoreEventStorage {
 impl CoreEventStorage for DatabaseCoreEventStorage {
     async fn get_cursor(&self) -> Result<Option<CursorEntry>> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            return Ok(None);
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => return Ok(None),
         };
 
         let entry = CoreEventCursorModel::get(&self.db, &user_id)
@@ -69,9 +70,12 @@ impl CoreEventStorage for DatabaseCoreEventStorage {
 
     async fn set_cursor(&self, event_id: &str) -> Result<()> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            log::warn!("No user_id set, skipping core event cursor storage");
-            return Ok(());
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => {
+                log::warn!("No user_id set, skipping core event cursor storage");
+                return Ok(());
+            }
         };
 
         CoreEventCursorModel::upsert(&self.db, &user_id, event_id).await
