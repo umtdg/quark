@@ -70,6 +70,19 @@ log_level = "info"
 # Default: 120
 clear_interval = 120
 
+[lock]
+# How to unlock the application. Supported methods are pin and biometric.
+# Biometric unlock is not supported yet and falls back to pin.
+#
+# Default: pin
+method = "pin"
+
+# How long the window stays hidden before the application locks, between 1m and
+# 4h, e.g. "90s", "15m" or "1h 30m".
+#
+# Default: 30m
+timeout = "30m"
+
 # Define shortcuts that are effective when the application is focused.
 #
 # Accepted modifiers are:

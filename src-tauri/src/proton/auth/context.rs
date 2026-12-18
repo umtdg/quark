@@ -105,14 +105,16 @@ impl AuthContext {
     }
 
     pub async fn saved_session(&self) -> Result<SavedSession> {
-        let Some(session) = self.client.get_session(()).await else {
-            // removing the session from the store leaves the session file
-            if self.session_dir.join(SESSION_FILE_NAME).is_file() {
-                log::warn!("The saved session has ended");
-                return Ok(SavedSession::Ended);
-            }
+        let session = match self.client.get_session(()).await {
+            Some(session) => session,
+            None => {
+                if self.session_dir.join(SESSION_FILE_NAME).is_file() {
+                    log::warn!("The saved session has ended");
+                    return Ok(SavedSession::Ended);
+                }
 
-            return Ok(SavedSession::None);
+                return Ok(SavedSession::None);
+            }
         };
 
         if !session.is_authenticated().await {
@@ -218,6 +220,25 @@ impl AuthContext {
         if let Err(err) = store.flush().await {
             log::error!("Error saving session: {err:#}");
         }
+    }
+
+    /// Seconds after which Proton locks the session without requests, as last seen by quark.
+    /// `None` if the session has no lock.
+    pub fn lock_timeout(&self) -> Option<u32> {
+        self.store.read().get_session_lock_after_seconds()
+    }
+
+    pub async fn save_lock_timeout(&self, lock_timeout: Option<u32>) -> Result<()> {
+        let snapshot = {
+            let mut store_guard = self.store.write();
+            store_guard.set_session_lock_after_seconds(lock_timeout);
+            store_guard.clone()
+        };
+
+        snapshot
+            .persist_now()
+            .await
+            .context("Error saving the session lock")
     }
 }
 

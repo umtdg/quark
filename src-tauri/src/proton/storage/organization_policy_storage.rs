@@ -62,12 +62,14 @@ impl DatabaseOrganizationPolicyStorage {
 impl OrganizationPolicyStorage for DatabaseOrganizationPolicyStorage {
     async fn get_policy(&self) -> Result<Option<OrganizationPolicyEntry>> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            return Ok(None);
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => return Ok(None),
         };
 
-        let Some(model_entry) = OrganizationPolicyModel::get(&self.db, &user_id).await? else {
-            return Ok(None);
+        let model_entry = match OrganizationPolicyModel::get(&self.db, &user_id).await? {
+            Some(model_entry) => model_entry,
+            None => return Ok(None),
         };
 
         let now = jiff::Timestamp::now().as_second();
@@ -86,8 +88,9 @@ impl OrganizationPolicyStorage for DatabaseOrganizationPolicyStorage {
 
     async fn set_policy(&self, policy: &OrganizationInfo) -> Result<()> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            return Err(anyhow!("No user_id set, cannot store organization policy"));
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => return Err(anyhow!("No user_id set, cannot store organization policy")),
         };
 
         OrganizationPolicyModel::upsert(&self.db, &user_id, policy).await

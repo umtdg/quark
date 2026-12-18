@@ -21,12 +21,18 @@ pub fn create_icon<M: Manager<R>, R: Runtime>(manager: &M) -> Result<TrayIcon<R>
 
 pub fn create_menu<M: Manager<R>, R: Runtime>(manager: &M) -> Result<Menu<R>> {
     let quick_access_tray_item = MenuItem::with_id(manager, "show", "Show", true, None::<&str>)?;
+    let lock_tray_item = MenuItem::with_id(manager, "lock", "Lock", true, None::<&str>)?;
     let logout_tray_item = MenuItem::with_id(manager, "logout", "Log out", true, None::<&str>)?;
     let quit_tray_item = MenuItem::with_id(manager, "quit", "Quit", true, None::<&str>)?;
 
     let tray_menu = Menu::with_items(
         manager,
-        &[&quick_access_tray_item, &logout_tray_item, &quit_tray_item],
+        &[
+            &quick_access_tray_item,
+            &lock_tray_item,
+            &logout_tray_item,
+            &quit_tray_item,
+        ],
     )?;
 
     Ok(tray_menu)
@@ -36,6 +42,9 @@ fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     match event.id.as_ref() {
         "show" => {
             app.show_window().expect("failed to show main window");
+        }
+        "lock" => {
+            app.lock().expect("failed to lock application");
         }
         "logout" => {
             app.logout();

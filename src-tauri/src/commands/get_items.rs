@@ -44,7 +44,12 @@ pub fn get_items(item_state: State<'_, ItemState>, query: String) -> Result<Vec<
     let item_refs = item_state.get_item_refs()?;
 
     let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
-    let pattern = Pattern::new(&query, CaseMatching::Ignore, Normalization::Smart, AtomKind::Substring);
+    let pattern = Pattern::new(
+        &query,
+        CaseMatching::Ignore,
+        Normalization::Smart,
+        AtomKind::Substring,
+    );
 
     let mut buffer = Vec::new();
     let mut scored: Vec<(&ItemRef, u32)> = item_refs

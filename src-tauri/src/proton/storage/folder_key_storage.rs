@@ -57,8 +57,9 @@ impl FolderKeyStorage for DatabaseFolderKeyStorage {
         folder_id: &FolderId,
     ) -> Result<Option<Vec<DecryptedFolderKey>>> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            return Ok(None);
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => return Ok(None),
         };
 
         let models = FolderKeyModel::get_by_folder_id(
@@ -88,9 +89,12 @@ impl FolderKeyStorage for DatabaseFolderKeyStorage {
         folder_keys: Vec<DecryptedFolderKey>,
     ) -> Result<()> {
         let user_id = self.user_id.read().await.clone();
-        let Some(user_id) = user_id else {
-            log::warn!("No user_id set, skipping folder key storage");
-            return Ok(());
+        let user_id = match user_id {
+            Some(user_id) => user_id,
+            None => {
+                log::warn!("No user_id set, skipping folder key storage");
+                return Ok(());
+            }
         };
 
         for key in folder_keys {

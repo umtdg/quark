@@ -12,6 +12,7 @@ interface AlertProps {
 export default function Alert({ kind = "error", duration = 2000, text, onExpire }: AlertProps) {
   useEffect(() => {
     const timer = setTimeout(() => onExpire?.(), duration);
+
     return () => clearTimeout(timer);
   }, [duration, onExpire]);
 

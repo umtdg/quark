@@ -9,11 +9,12 @@ pub mod panel;
 use tauri::{App, Context, Emitter, Manager, RunEvent, Runtime, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use config::AppConfig;
-use state::{AuthState, ItemState, RuntimeState};
+use config::{AppConfig, LockMethod};
+use state::{AuthState, ItemState, LockStatus, RuntimeState};
 use tray::create_icon;
 
 use crate::error::{Error, Result};
+use crate::handlers::{on_hide_window, on_show_window};
 
 pub trait QuarkAppExt<R: Runtime> {
     fn get_main_window(&self) -> Result<WebviewWindow<R>>;
@@ -24,13 +25,15 @@ pub trait QuarkAppExt<R: Runtime> {
 
     fn lock(&self) -> Result<()>;
 
+    fn check_lock(&self) -> impl Future<Output = ()> + Send + 'static;
+
     fn logout(&self);
 
     fn remove_ended_session(&self);
 
-    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send;
+    fn try_refresh_items(&self) -> impl Future<Output = Result<()>> + Send + 'static;
 
-    fn refresh_items_in_background(&self);
+    fn refresh_items(&self) -> impl Future<Output = ()> + Send + 'static;
 
     fn clear_clipboard(&self) -> Result<()>;
 }
@@ -51,6 +54,7 @@ where
     fn show_window(&self) -> Result<()> {
         use tauri_nspanel::ManagerExt;
 
+        on_show_window(self)?;
         log::info!("Showing and focusing main window");
 
         let panel = self
@@ -64,6 +68,7 @@ where
 
     #[cfg(not(target_os = "macos"))]
     fn show_window(&self) -> Result<()> {
+        on_show_window(self)?;
         log::info!("Showing and focusing main window");
 
         let window = self.get_main_window()?;
@@ -88,7 +93,9 @@ where
 
         self.app_handle()
             .run_on_main_thread(move || panel.hide())
-            .map_err(|err| Error::Window(err.to_string()))
+            .map_err(|err| Error::Window(err.to_string()))?;
+
+        on_hide_window(self)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -97,13 +104,60 @@ where
 
         let window = self.get_main_window()?;
 
-        window.hide().map_err(|err| Error::Window(err.to_string()))
+        window
+            .hide()
+            .map_err(|err| Error::Window(err.to_string()))?;
+
+        on_hide_window(self)
     }
 
     fn lock(&self) -> Result<()> {
-        log::warn!("Locking is not implemented yet");
+        if !self.state::<AuthState>().lock()? {
+            return Ok(());
+        }
 
-        Ok(())
+        log::info!("Locked");
+
+        let app = self.app_handle().clone();
+        tauri::async_runtime::spawn(async move {
+            match app.state::<AuthState>().lock_proton().await {
+                Ok(()) => {}
+                Err(err @ Error::ProtonUnreachable(_)) => {
+                    log::warn!("Could not lock the session on Proton's side. {err}");
+                }
+                Err(err) => log::debug!("Proton did not lock the session: {err}"),
+            }
+        });
+
+        let cleared = clear_unlocked_data(self);
+        self.emit("state-changed", None::<&str>)?;
+
+        cleared
+    }
+
+    fn check_lock(&self) -> impl Future<Output = ()> + Send + 'static {
+        let app = self.app_handle().clone();
+
+        async move {
+            let lock_status = match app.state::<AuthState>().check_lock().await {
+                Ok(Some(lock_status)) => lock_status,
+                Ok(None) => return,
+                Err(err) => {
+                    log::warn!("Could not check the session lock with Proton: {err}");
+                    return;
+                }
+            };
+
+            if lock_status != LockStatus::Unlocked
+                && let Err(err) = clear_unlocked_data(&app)
+            {
+                log::error!("Failed to clear the data of the unlocked session: {err}");
+            }
+
+            if let Err(err) = app.emit("state-changed", None::<&str>) {
+                log::error!("Failed to notify the window about the lock: {err}");
+            }
+        }
     }
 
     fn logout(&self) {
@@ -144,32 +198,40 @@ where
         });
     }
 
-    fn refresh_items(&self) -> impl Future<Output = Result<()>> + Send {
+    fn try_refresh_items(&self) -> impl Future<Output = Result<()>> + Send + 'static {
         // owned by the future, so that the future doesn't borrow `self`
         let app = self.app_handle().clone();
 
         async move {
             let pass_client = app.state::<AuthState>().pass_client()?;
-            app.state::<ItemState>().refresh(&pass_client).await?;
+            app.state::<ItemState>()
+                .refresh(&pass_client)
+                .await
+                // Proton may have locked the session
+                .inspect_err(|_| {
+                    tauri::async_runtime::spawn(app.check_lock());
+                })?;
+
             app.emit("items-changed", None::<&str>)?;
 
             Ok(())
         }
     }
 
-    fn refresh_items_in_background(&self) {
+    fn refresh_items(&self) -> impl Future<Output = ()> + Send + 'static {
         let app = self.app_handle().clone();
 
-        tauri::async_runtime::spawn(async move {
-            let Err(err) = app.refresh_items().await else {
-                return;
+        async move {
+            let err = match app.try_refresh_items().await {
+                Ok(()) => return,
+                Err(err) => err,
             };
 
             log::error!("Failed to load the items: {err}");
             if let Err(err) = app.emit("items-refresh-failed", err.to_string()) {
                 log::error!("Failed to notify the window about the failed refresh: {err}");
             }
-        });
+        }
     }
 
     fn clear_clipboard(&self) -> Result<()> {
@@ -182,12 +244,34 @@ where
     }
 }
 
+/// Clear the items and the clipboard if it still holds a copied value
+fn clear_unlocked_data<R, M>(app: &M) -> Result<()>
+where
+    R: Runtime,
+    M: Manager<R> + Emitter<R>,
+{
+    app.state::<ItemState>().clear()?;
+
+    if app
+        .state::<RuntimeState>()
+        .cancel_clear_clipboard_handler()?
+    {
+        app.clear_clipboard()?;
+    }
+
+    Ok(())
+}
+
 pub fn launch_app<R: Runtime>(
     app: App<R>,
     app_config: AppConfig,
     runtime_state: RuntimeState,
 ) -> Result<()> {
     log::info!("Launching application with config: {:?}", app_config);
+
+    if app_config.get_lock().method() == LockMethod::Biometric {
+        log::warn!("Biometric unlock is not supported yet, unlocking with the PIN instead");
+    }
 
     let _tray_icon = create_icon(app.handle())?;
 
@@ -201,8 +285,9 @@ pub fn launch_app<R: Runtime>(
     app.manage(app_config);
     app.manage(runtime_state);
 
+    // the restored session starts locked from what quark saved, which Proton may correct
     if matches!(app.state::<AuthState>().is_logged_in(), Ok(true)) {
-        app.refresh_items_in_background();
+        tauri::async_runtime::spawn(app.check_lock());
     }
 
     log::info!("Runing application");
