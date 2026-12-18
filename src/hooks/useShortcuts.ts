@@ -1,11 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type ShortcutAction =
-  | "copy_primary"
-  | "copy_secondary"
-  | "copy_alt"
-  | "refresh_items"
-  | "lock";
+  "copy_primary" | "copy_secondary" | "copy_alt" | "refresh_items" | "lock";
 
 interface ShortcutState<T> {
   keyEventToShortcut: (e: React.KeyboardEvent<T>) => string | null;

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as log from "@tauri-apps/plugin-log";
 import { useRef, useState } from "react";
+
 import {
   Alert,
   AlertKind,
@@ -18,6 +19,7 @@ export default function CreatePin() {
   const [step, setStep] = useState<Step>("create");
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<{ kind: AlertKind; text: string } | undefined>(undefined);
+
   const firstPin = useRef("");
   const pinRef = useRef<PinInputHandle>(null);
 
@@ -50,6 +52,7 @@ export default function CreatePin() {
     }
 
     setCreating(true);
+
     try {
       await invoke("create_pin", { pin });
       log.info("Created the PIN");

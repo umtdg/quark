@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import * as log from "@tauri-apps/plugin-log";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import React, { useEffect, useRef, useState } from "react";
+
 import { Alert, Icon, Refresh } from "../components";
 import useWindowFocus from "../hooks/useWindowFocus";
 
@@ -24,19 +25,23 @@ export default function Login({ notice, onDismissNotice }: LoginProps) {
   const [extraPassword, setExtraPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+
   const cancelled = useRef(false);
 
   function onHide() {
     setExtraPassword("");
   }
+
   const passwordRef = useWindowFocus<HTMLInputElement>(onHide);
 
   useEffect(() => {
     const unlistenUrl = listen<string>("login-url", (event) => setLoginUrl(event.payload));
+
     const unlistenExtraPassword = listen<ExtraPasswordRequest>("login-extra-password", (event) => {
       setStep("extra-password");
       setSubmitting(false);
       setExtraPassword("");
+
       if (event.payload.incorrect) {
         setError("Incorrect extra password");
       }
@@ -74,6 +79,7 @@ export default function Login({ notice, onDismissNotice }: LoginProps) {
 
   function cancel() {
     cancelled.current = true;
+
     invoke("cancel_login").catch((reason) => {
       log.error(`Error when cancelling the login: ${reason}`);
     });
@@ -109,6 +115,7 @@ export default function Login({ notice, onDismissNotice }: LoginProps) {
 
   const buttonClassName =
     "w-40 p-2 bg-button text-primary inline-flex items-center justify-center active:border-primary active:ring-primary rounded-lg cursor-pointer hover:bg-button-hover";
+
   const linkClassName = "text-xs text-text/60 hover:text-text cursor-pointer";
 
   return (

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as log from "@tauri-apps/plugin-log";
 import { useRef, useState } from "react";
+
 import {
   Alert,
   AlertKind,
@@ -14,6 +15,7 @@ import {
 export default function LockScreen() {
   const [unlocking, setUnlocking] = useState(false);
   const [message, setMessage] = useState<{ kind: AlertKind; text: string } | undefined>(undefined);
+
   const pinRef = useRef<PinInputHandle>(null);
 
   async function unlock(pin: string) {

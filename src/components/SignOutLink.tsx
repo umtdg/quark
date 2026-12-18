@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as log from "@tauri-apps/plugin-log";
 import { useState } from "react";
+
 import useWindowFocus from "../hooks/useWindowFocus";
 
 const linkClassName = "text-xs text-text/60 hover:text-text cursor-pointer";
@@ -28,6 +29,7 @@ export default function SignOutLink({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center gap-2 text-xs text-center">
       <span>Sign out of Quark? You&apos;ll sign in again and create a new PIN.</span>
+
       <div className="flex gap-4">
         <button
           type="button"
@@ -36,6 +38,7 @@ export default function SignOutLink({ label }: { label: string }) {
         >
           Sign out
         </button>
+
         <button
           type="button"
           autoFocus

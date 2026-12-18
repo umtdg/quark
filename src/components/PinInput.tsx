@@ -1,4 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
+
 import useWindowFocus from "../hooks/useWindowFocus";
 
 export interface PinInputHandle {
@@ -35,11 +36,13 @@ export default function PinInput({
   const [digits, setDigits] = useState(() => emptyDigits(length));
   const [focusRequest, setFocusRequest] = useState({ index: 0 });
   const [shaking, setShaking] = useState(false);
+
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   function reset({ shake = false } = {}) {
     setDigits(emptyDigits(length));
     setFocusRequest({ index: 0 });
+
     if (shake) setShaking(true);
   }
 
@@ -82,6 +85,7 @@ export default function PinInput({
     switch (e.key) {
       case "Backspace":
         e.preventDefault();
+
         if (digits[index] !== "") {
           setDigit(index, "");
         } else if (index > 0) {
@@ -89,26 +93,32 @@ export default function PinInput({
           focusAt(index - 1);
         }
         break;
+
       case "Delete":
         e.preventDefault();
         setDigit(index, "");
         break;
+
       case "ArrowLeft":
         e.preventDefault();
         focusAt(index - 1);
         break;
+
       case "ArrowRight":
         e.preventDefault();
         focusAt(index + 1);
         break;
+
       case "Home":
         e.preventDefault();
         focusAt(0);
         break;
+
       case "End":
         e.preventDefault();
         focusAt(length - 1);
         break;
+
       default:
         // ignores any other character, keeps keys like Tab and Escape working
         if (e.key.length === 1) e.preventDefault();

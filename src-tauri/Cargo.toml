@@ -74,8 +74,6 @@ zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rus
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1.1.0"
 
-# a panic leaves the app in an unknown state, e.g. unlocked after locking failed, so it
-# ends the app wherever it happens, instead of only the thread or task it happens in
 [profile.dev]
 panic = "abort"
 

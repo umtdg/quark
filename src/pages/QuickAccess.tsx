@@ -1,10 +1,10 @@
-import React, { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import React, { useEffect, useRef, useState } from "react";
 
 import { Alert, AlertKind, Lock, Refresh } from "../components";
-import useWindowFocus from "../hooks/useWindowFocus";
 import useShortcuts from "../hooks/useShortcuts";
+import useWindowFocus from "../hooks/useWindowFocus";
 
 interface ItemRefLogin {
   type: "login";
@@ -53,6 +53,7 @@ function getItemInfo(itemRef: ItemRef): string {
   switch (itemRef.data.type) {
     case "login": {
       const login = itemRef.data.username || itemRef.data.email;
+
       return joinNonEmpty([login, itemRef.data.urls.join(", ")], " - ");
     }
     case "credit_card":
@@ -103,12 +104,15 @@ export default function QuickAccess() {
             setError(reason, `Failed to copy item: ${action}`);
           });
         break;
+
       case "lock":
         lock();
         break;
+
       case "refresh_items":
         refreshItems();
         break;
+
       default:
         setError(`Unknown action: ${action}`, "");
         break;
@@ -144,6 +148,7 @@ export default function QuickAccess() {
   function refreshItems() {
     setRefreshing(true);
     setMessage(undefined);
+
     invoke("refresh_items")
       .then(() => {
         setRefreshing(false);
@@ -170,6 +175,7 @@ export default function QuickAccess() {
 
   useEffect(() => {
     const unlisten = listen("clipboard-clear", clipboardClear);
+
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -207,6 +213,7 @@ export default function QuickAccess() {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+
             if (e.target.value.trim().length === 0) {
               setItems([]);
               setSelectedIndex(0);
@@ -215,6 +222,7 @@ export default function QuickAccess() {
           placeholder="Search"
           className="flex-1 px-3 py-2 border border-text/20 rounded-lg placeholder-text/50 focus:outline-none focus:ring-2 focus:ring-text/30"
         />
+
         <button
           disabled={refreshing}
           onClick={refreshing ? undefined : refreshItems}
@@ -222,6 +230,7 @@ export default function QuickAccess() {
         >
           <Refresh className={`w-5 h-5 fill-primary ${refreshing ? "animate-spin" : ""}`} />
         </button>
+
         <button onClick={lock} className="p-2 rounded-lg hover:bg-text/10 cursor-pointer">
           <Lock className="w-5 h-5 fill-primary" />
         </button>
@@ -242,6 +251,7 @@ export default function QuickAccess() {
                 <div className="text-sm font-medium truncate">{item.title}</div>
                 <div className="text-xs text-text/50 line-clamp-1">{getItemInfo(item)}</div>
               </div>
+
               <span className="shrink-0 text-xs text-text/50">
                 {ITEM_TYPE_NAMES[item.data.type]}
               </span>
